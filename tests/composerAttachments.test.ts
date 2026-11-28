@@ -88,4 +88,23 @@ describe("from the store to the payload", () => {
       { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
     ]);
   });
+
+  it("includes multiple images on one message in order", () => {
+    const second: ImageAttachment = {
+      type: "image",
+      dataUrl: "data:image/jpeg;base64,BBBB",
+      mimeType: "image/jpeg",
+      name: "second.jpg",
+    };
+    const provider = storeMessagesToProvider(
+      [{ type: "user" as const, content: "compare both" }],
+      [IMAGE, second]
+    );
+    const payload = toOpenAIMessages(provider) as Array<{ content: unknown }>;
+    expect(payload[0].content).toEqual([
+      { type: "text", text: "compare both" },
+      { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
+      { type: "image_url", image_url: { url: "data:image/jpeg;base64,BBBB" } },
+    ]);
+  });
 });

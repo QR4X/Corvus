@@ -1,6 +1,11 @@
 import { TFile, TFolder, type App } from "obsidian";
-import type { MessageAttachment, NoteAttachment } from "../providers/base";
+import type {
+  ImageAttachment,
+  MessageAttachment,
+  NoteAttachment,
+} from "../providers/base";
 import { isImageExt } from "../core/imageStore";
+import { asText } from "../core/text";
 import { GENERATION_FOLDER } from "../core/vaultPaths";
 import { tr } from "../i18n/tr";
 
@@ -132,5 +137,41 @@ export function attachmentLabel(a: MessageAttachment): string {
   if (a.type === "image") return a.name ?? tr("Image");
   if (a.type === "pdf") return a.name;
   return a.path.split("/").pop() ?? tr("Audio");
+}
+
+function readFileDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(asText(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function attachImageFiles<
+  F extends { name: string; type: string } = File,
+>(
+  files: Iterable<F> | ArrayLike<F> | null | undefined,
+  onAttach: (att: ImageAttachment) => void,
+  onError: () => void,
+  readDataUrl: (file: F) => Promise<string> = (f) =>
+    readFileDataUrl(f as unknown as File)
+): Promise<void> {
+  if (!files) return;
+  const picked = Array.from(files);
+  for (const file of picked) {
+    try {
+      const dataUrl = await readDataUrl(file);
+      if (!dataUrl.startsWith("data:")) continue;
+      onAttach({
+        type: "image",
+        dataUrl,
+        mimeType: file.type || undefined,
+        name: file.name,
+      });
+    } catch {
+      onError();
+    }
+  }
 }
 

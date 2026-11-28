@@ -51,6 +51,7 @@ import { htmlTitle, htmlToText } from "../core/html";
 import { isImageExt } from "../core/imageStore";
 import { GENERATION_FOLDER } from "../core/vaultPaths";
 import {
+  attachImageFiles,
   linkNote,
   normalizeUrl,
   rankArtifacts,
@@ -623,7 +624,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
         new Notice(tr("This model can't read images."));
         return;
       }
-      for (const img of images) attachImage(img);
+      void attachImages(images);
       return;
     }
 
@@ -642,21 +643,12 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
     addAttachment({ type: "note", path: note.path, content: note.content });
   };
 
-  const attachImage = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = asText(reader.result);
-      if (!dataUrl.startsWith("data:")) return;
-      addAttachment({
-        type: "image",
-        dataUrl,
-        mimeType: file.type || undefined,
-        name: file.name,
-      });
-    };
-    reader.onerror = () => new Notice(tr("Could not read that image."));
-    reader.readAsDataURL(file);
-  };
+  const attachImages = (
+    files: Iterable<File> | ArrayLike<File> | null | undefined
+  ) =>
+    attachImageFiles(files, addAttachment, () => {
+      new Notice(tr("Could not read that image."));
+    });
 
   const submit = async () => {
     const text = draft.trim();
@@ -1080,10 +1072,10 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
                   ref={imageRef}
                   type="file"
                   accept="image/*"
+                  multiple
                   hidden
                   onChange={(e) => {
-                    const f = e.currentTarget.files?.[0];
-                    if (f) attachImage(f);
+                    void attachImages(e.currentTarget.files);
                     e.currentTarget.value = "";
                   }}
                 />

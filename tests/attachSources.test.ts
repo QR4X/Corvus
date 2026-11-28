@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
+  attachImageFiles,
   rankArtifacts,
   normalizeUrl,
   linkNote,
@@ -9,6 +10,7 @@ import {
   artifactIcon,
   type ArtifactLike,
 } from "../src/ui/attachSources";
+import type { ImageAttachment } from "../src/providers/base";
 import { htmlTitle, htmlToText } from "../src/core/html";
 import { isImageExt } from "../src/core/imageStore";
 import { GENERATION_FOLDER } from "../src/core/vaultPaths";
@@ -211,5 +213,101 @@ describe("noteKind", () => {
     expect(noteKind("https://x.com")).toBe("link");
     expect(noteKind("Pasted text (5.2k)")).toBe("pasted");
     expect(noteKind("PROJECTS/FRAMEWORKS.md")).toBe("vault");
+  });
+});
+
+describe("attachImageFiles", () => {
+  it("attaches multiple picked images in selection order even when earlier files read slower", async () => {
+    const out: ImageAttachment[] = [];
+    const onError = vi.fn();
+    let resolveFirst: ((url: string) => void) | undefined;
+    const files = [
+      { name: "IMG_0001.jpg", type: "image/jpeg" },
+      { name: "IMG_0002.png", type: "image/png" },
+    ];
+
+    const pending = attachImageFiles(
+      files,
+      (att) => out.push(att),
+      onError,
+      (file) => {
+        if (file.name === "IMG_0001.jpg") {
+          return new Promise<string>((r) => {
+            resolveFirst = r;
+          });
+        }
+        return Promise.resolve("data:image/png;base64,BBBB");
+      }
+    );
+
+    expect(out).toEqual([]);
+    resolveFirst?.("data:image/jpeg;base64,AAAA");
+    await pending;
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(out).toEqual([
+      {
+        type: "image",
+        name: "IMG_0001.jpg",
+        mimeType: "image/jpeg",
+        dataUrl: "data:image/jpeg;base64,AAAA",
+      },
+      {
+        type: "image",
+        name: "IMG_0002.png",
+        mimeType: "image/png",
+        dataUrl: "data:image/png;base64,BBBB",
+      },
+    ]);
+  });
+
+  it("snapshots a live FileList before input value reset clears it", async () => {
+    const out: ImageAttachment[] = [];
+    const liveList: {
+      length: number;
+      [index: number]: { name: string; type: string };
+    } = {
+      0: { name: "one.jpg", type: "image/jpeg" },
+      1: { name: "two.jpg", type: "image/jpeg" },
+      length: 2,
+    };
+
+    const pending = attachImageFiles(
+      liveList,
+      (att) => out.push(att),
+      () => {},
+      async (f) => `data:image/jpeg;base64,${f.name}`
+    );
+    liveList.length = 0;
+    await pending;
+
+    expect(out.map((a) => a.name)).toEqual(["one.jpg", "two.jpg"]);
+  });
+
+  it("reports unreadable files and still attaches remaining images", async () => {
+    const out: ImageAttachment[] = [];
+    const onError = vi.fn();
+    await attachImageFiles(
+      [
+        { name: "broken.jpg", type: "image/jpeg" },
+        { name: "good.png", type: "" },
+      ],
+      (att) => out.push(att),
+      onError,
+      async (f) => {
+        if (f.name === "broken.jpg") throw new Error("unreadable");
+        return "data:image/png;base64,CCCC";
+      }
+    );
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(out).toEqual([
+      {
+        type: "image",
+        name: "good.png",
+        mimeType: undefined,
+        dataUrl: "data:image/png;base64,CCCC",
+      },
+    ]);
   });
 });
