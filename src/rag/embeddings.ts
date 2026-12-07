@@ -1,7 +1,7 @@
 import { providerCredential, type Credentials } from "../core/providersMeta";
 import { requestUrl } from "obsidian";
 import { ProviderError } from "../providers/base";
-import { getEmbeddingSpec } from "./types";
+import { getEmbeddingSpec, type EmbeddingProvider } from "./types";
 import { recordUsage } from "../usage/recorder";
 
 const OPENAI_EMBEDDINGS_ENDPOINT = "https://api.openai.com/v1/embeddings";
@@ -21,6 +21,11 @@ interface OpenAIEmbeddingResponse {
 }
 
 const EMBED_REQUEST_TIMEOUT_MS = 60_000;
+
+const OPENROUTER_HEADERS = {
+  "HTTP-Referer": "https://github.com/QR4X/Corvus",
+  "X-Title": "Corvus",
+};
 
 function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   let timer: number;
@@ -66,45 +71,68 @@ async function embedOpenAICompat(
   label: string,
 
   provider: string,
-  opts?: { dimensions?: number; extraBody?: Record<string, unknown> }
+  opts?: {
+    dimensions?: number;
+    extraBody?: Record<string, unknown>;
+    extraHeaders?: Record<string, string>;
+    maxAttempts?: number;
+  }
 ): Promise<number[][]> {
   if (!apiKey || !apiKey.trim()) {
     throw new ProviderError(
-      `${label} API key not configured — embeddings need one.`,
+      `${label} API key not configured: embeddings need one.`,
       "no-key"
     );
   }
   if (texts.length === 0) return [];
 
-  let res;
-  try {
-    res = await withTimeout(
-      requestUrl({
-        url: endpoint,
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
+  const maxAttempts = opts?.maxAttempts ?? 1;
+  const body = JSON.stringify({
+    model,
+    input: texts,
+    ...(opts?.dimensions && opts.dimensions > 0
+      ? { dimensions: opts.dimensions }
+      : {}),
+    ...(opts?.extraBody ?? {}),
+  });
 
-        body: JSON.stringify({
-          model,
-          input: texts,
-          ...(opts?.dimensions && opts.dimensions > 0
-            ? { dimensions: opts.dimensions }
-            : {}),
-          ...(opts?.extraBody ?? {}),
+  let res;
+  let attempt = 0;
+  while (true) {
+    attempt++;
+    try {
+      res = await withTimeout(
+        requestUrl({
+          url: endpoint,
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            ...(opts?.extraHeaders ?? {}),
+          },
+          body,
+          throw: false,
         }),
-        throw: false,
-      }),
-      label
-    );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Network error.";
-    throw new ProviderError(
-      `Failed to call ${label} embeddings: ${msg}`,
-      "network"
-    );
+        label
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error.";
+      throw new ProviderError(
+        `Failed to call ${label} embeddings: ${msg}`,
+        "network"
+      );
+    }
+
+    const transient = res.status === 429 || res.status >= 500;
+    if (transient && attempt < maxAttempts) {
+      const backoff = 1000 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
+      console.warn(
+        `[corvus/rag] ${label} ${res.status}: waiting ${backoff}ms before retry ${attempt + 1}/${maxAttempts}`
+      );
+      await sleep(backoff);
+      continue;
+    }
+    break;
   }
 
   if (res.status === 401 || res.status === 403) {
@@ -173,10 +201,11 @@ interface OpenRouterEmbeddingResponse {
 }
 
 function buildOpenRouterInput(item: EmbedInput): unknown {
-  if (item.kind === "text") {
-    return [{ type: "text", text: item.text }];
-  }
-  return [{ type: "image_url", image_url: { url: item.dataUrl } }];
+  const part =
+    item.kind === "text"
+      ? { type: "text", text: item.text }
+      : { type: "image_url", image_url: { url: item.dataUrl } };
+  return [{ content: [part] }];
 }
 
 function sleep(ms: number): Promise<void> {
@@ -190,7 +219,7 @@ async function embedBatchOpenRouter(
 ): Promise<number[][]> {
   if (!apiKey || !apiKey.trim()) {
     throw new ProviderError(
-      "OpenRouter API key not configured — multimodal (VL) embeddings need one.",
+      "OpenRouter API key not configured: embeddings need one.",
       "no-key"
     );
   }
@@ -215,8 +244,7 @@ async function embedBatchOpenRouter(
             headers: {
               Authorization: `Bearer ${apiKey}`,
               "Content-Type": "application/json",
-              "HTTP-Referer": "https://github.com/QR4X/Corvus",
-              "X-Title": "Corvus",
+              ...OPENROUTER_HEADERS,
             },
             body: JSON.stringify(body),
             throw: false,
@@ -235,7 +263,7 @@ async function embedBatchOpenRouter(
       if (transient && attempt < MAX_ATTEMPTS) {
         const backoff = 1000 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
         console.warn(
-          `[corvus/rag] OpenRouter ${res.status} — waiting ${backoff}ms before retry ${attempt + 1}/${MAX_ATTEMPTS}`
+          `[corvus/rag] OpenRouter ${res.status}: waiting ${backoff}ms before retry ${attempt + 1}/${MAX_ATTEMPTS}`
         );
         await sleep(backoff);
         continue;
@@ -243,7 +271,7 @@ async function embedBatchOpenRouter(
       break;
     }
 
-    if (res.status === 401) {
+    if (res.status === 401 || res.status === 403) {
       throw new ProviderError("OpenRouter API key is invalid.", "invalid-key");
     }
     if (res.status === 429) {
@@ -253,26 +281,24 @@ async function embedBatchOpenRouter(
       );
     }
     if (res.status >= 400) {
-
       console.error(
-        `[corvus/rag] OpenRouter ${res.status} — request body:`,
+        `[corvus/rag] OpenRouter ${res.status} request body:`,
         JSON.stringify(body).slice(0, 400)
       );
       console.error(
-        `[corvus/rag] OpenRouter ${res.status} — response:`,
+        `[corvus/rag] OpenRouter ${res.status} response:`,
         res.text?.slice(0, 500)
       );
       throw new ProviderError(
-        `OpenRouter embeddings returned ${res.status}.`,
+        `OpenRouter embeddings returned ${res.status}: ${res.text?.slice(0, 200) ?? ""}`,
         "unknown"
       );
     }
 
     const parsed = res.json as OpenRouterEmbeddingResponse | undefined;
     if (!parsed || !Array.isArray(parsed.data) || parsed.data.length === 0) {
-
       console.error(
-        "[corvus/rag] Nemotron returned empty data. Model:",
+        "[corvus/rag] OpenRouter returned empty data. Model:",
         model
       );
       console.error(
@@ -284,7 +310,7 @@ async function embedBatchOpenRouter(
         res.text?.slice(0, 800)
       );
       throw new ProviderError(
-        `Nemotron returned no data. Likely causes: (1) incompatible payload, ` +
+        `OpenRouter (${model}) returned no data. Likely causes: (1) incompatible payload, ` +
           `(2) a silent rate limit, (3) the model is offline.`,
         "unknown"
       );
@@ -292,7 +318,7 @@ async function embedBatchOpenRouter(
     const emb = parsed.data[0]?.embedding;
     if (!isVector(emb) || emb.length === 0) {
       throw new ProviderError(
-        "Nemotron returned data with no embedding (empty or invalid item).",
+        `OpenRouter (${model}) returned data with no embedding (empty or invalid item).`,
         "unknown"
       );
     }
@@ -364,9 +390,10 @@ export async function embedItems(
   items: EmbedInput[],
   creds: Credentials,
   model: string,
-  dimensions?: number
+  dimensions?: number,
+  providerHint?: EmbeddingProvider
 ): Promise<number[][]> {
-  const spec = getEmbeddingSpec(model);
+  const spec = getEmbeddingSpec(model, providerHint);
   const hasImage = items.some((i) => i.kind === "image");
 
   if (hasImage && !spec.supportsImage) {
@@ -378,7 +405,23 @@ export async function embedItems(
 
   const key = providerCredential(creds, spec.provider);
   if (spec.provider === "openrouter") {
-    return embedBatchOpenRouter(items, key, model);
+    if (hasImage) {
+      return embedBatchOpenRouter(items, key, model);
+    }
+    const texts = items.map((i) => (i.kind === "text" ? i.text : ""));
+    return embedOpenAICompat(
+      texts,
+      key,
+      model,
+      OPENROUTER_EMBEDDINGS_ENDPOINT,
+      "OpenRouter",
+      "openrouter",
+      {
+        dimensions: spec.supportsDimensions ? dimensions : undefined,
+        extraHeaders: OPENROUTER_HEADERS,
+        maxAttempts: 4,
+      }
+    );
   }
 
   if (hasImage) {
@@ -423,13 +466,15 @@ export async function embedQuery(
   text: string,
   creds: Credentials,
   model: string,
-  dimensions?: number
+  dimensions?: number,
+  providerHint?: EmbeddingProvider
 ): Promise<number[]> {
   const [vec] = await embedItems(
     [{ kind: "text", text }],
     creds,
     model,
-    dimensions
+    dimensions,
+    providerHint
   );
   return vec;
 }

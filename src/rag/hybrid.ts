@@ -1,6 +1,7 @@
 import type { App, TFile } from "obsidian";
 import type { VectorIndex } from "./vectorIndex";
 import { embedQuery } from "./embeddings";
+import { isEmbeddingProvider } from "./types";
 import type { Credentials } from "../core/providersMeta";
 import { searchVault } from "../core/vaultSearch";
 
@@ -55,7 +56,13 @@ export async function hybridSearch(opts: HybridOptions): Promise<HybridHit[]> {
 
   if (index && index.size > 0) {
     try {
-      const vec = await embedQuery(query, creds, index.model, index.dim);
+      const vec = await embedQuery(
+        query,
+        creds,
+        index.model,
+        index.dim,
+        isEmbeddingProvider(index.provider) ? index.provider : undefined
+      );
 
       const semanticHits = index.streamed
         ? await index.searchStreamed(vec, topK * 3, 0.3)
