@@ -63,6 +63,8 @@ export interface CorvusSettings {
 
   voiceEnabled: boolean;
 
+  voiceProvider: string;
+
   voiceModel: string;
 
   voiceLanguage: string;
@@ -85,6 +87,8 @@ export interface CorvusSettings {
   hapticsEnabled: boolean;
 
   discoveredEmbeddings: Record<string, string[]>;
+
+  discoveredTranscriptions: Record<string, string[]>;
 
   discoveredModels: Record<string, string[]>;
 
@@ -195,6 +199,7 @@ export const DEFAULT_SETTINGS: CorvusSettings = {
   openaiTier: 1,
   providerStatus: {},
   voiceEnabled: true,
+  voiceProvider: "auto",
   voiceModel: "gpt-4o-mini-transcribe",
   voiceLanguage: "",
   ttsEnabled: false,
@@ -207,6 +212,7 @@ export const DEFAULT_SETTINGS: CorvusSettings = {
   elevenVoices: [],
   hapticsEnabled: true,
   discoveredEmbeddings: {},
+  discoveredTranscriptions: {},
   discoveredModels: {},
   unreadChats: [],
   defaultMode: "chat",

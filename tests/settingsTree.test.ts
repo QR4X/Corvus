@@ -133,6 +133,7 @@ describe("search", () => {
     "Assistant model",
     "Let it see your note names",
     "Talk instead of typing",
+    "Who listens",
     "Ears",
     "What you speak",
     "Read answers out loud",
@@ -182,6 +183,28 @@ describe("search", () => {
         .map((r) => r.name);
       expect(vis, provider).toEqual([name]);
     }
+  });
+
+  it("lists OpenRouter curated and discovered transcription models when OpenRouter listens", () => {
+    const picked: Record<string, () => Array<{ value: string }>> = {};
+    const ui: SettingsUi = {
+      ...fakeUi({
+        creds: ["openai", "openrouter"],
+        settings: {
+          voiceProvider: "openrouter",
+          voiceModel: "openai/gpt-4o-mini-transcribe",
+          discoveredTranscriptions: { openrouter: ["deepgram/nova-3"] },
+        },
+      }),
+      pick: (key, items) => {
+        picked[key] = items;
+        return noop;
+      },
+    };
+    buildSettingsTree(ui);
+    const values = picked.voiceModel().map((i) => i.value);
+    expect(values).toContain("openai/whisper-large-v3-turbo");
+    expect(values).toContain("deepgram/nova-3");
   });
 
   it('finds the voice toggles for "voice" even when everything is off', () => {
@@ -300,6 +323,7 @@ describe("choice menus", () => {
         "ttsVoice",
         "voiceLanguage",
         "voiceModel",
+        "voiceProvider",
       ].sort()
     );
     expect(new Set(picked.map((p) => p.tab))).toEqual(new Set(["chat", "rag", "providers", "agent"]));

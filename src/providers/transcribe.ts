@@ -1,5 +1,6 @@
 import { requestUrl } from "obsidian";
 import { ProviderError } from "./base";
+import { recordUsage } from "../usage/recorder";
 
 const OPENAI_TRANSCRIBE_ENDPOINT =
   "https://api.openai.com/v1/audio/transcriptions";
@@ -7,6 +8,13 @@ const OPENROUTER_TRANSCRIBE_ENDPOINT =
   "https://openrouter.ai/api/v1/audio/transcriptions";
 
 export const TRANSCRIBE_MAX_BYTES = 25 * 1024 * 1024;
+
+export const OPENROUTER_STT_MODELS = [
+  "openai/gpt-4o-mini-transcribe",
+  "openai/gpt-4o-transcribe",
+  "openai/whisper-large-v3-turbo",
+  "openai/whisper-large-v3",
+] as const;
 
 type MultipartField =
   | { name: string; value: string }
@@ -92,6 +100,7 @@ interface TranscribeCredentialSettings {
   openaiApiKey?: string;
   openrouterApiKey?: string;
   defaultProvider?: string;
+  voiceProvider?: string;
 }
 
 interface TranscribeCredential {
@@ -104,6 +113,12 @@ export function getTranscriptionCredential(
 ): TranscribeCredential | null {
   const oai = settings.openaiApiKey?.trim();
   const or = settings.openrouterApiKey?.trim();
+  if (settings.voiceProvider === "openai") {
+    return oai ? { apiKey: oai, provider: "openai" } : null;
+  }
+  if (settings.voiceProvider === "openrouter") {
+    return or ? { apiKey: or, provider: "openrouter" } : null;
+  }
   if (oai && or) {
     if (settings.defaultProvider === "openrouter") {
       return { apiKey: or, provider: "openrouter" };
@@ -203,7 +218,20 @@ export async function transcribeAudio(
   if (!text) {
     throw new ProviderError("Empty transcription response.", "unknown");
   }
+  const usage = extractUsage(res.json);
+  recordUsage(isRouter ? "openrouter" : "openai", model, { r: 1, ...usage });
   return text;
+}
+
+function extractUsage(json: unknown): { i?: number; o?: number } {
+  const u = (json as { usage?: Record<string, unknown> } | undefined)?.usage;
+  if (!u || typeof u !== "object") return {};
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  const input = num(u.input_tokens) || num(u.prompt_tokens);
+  const output = num(u.output_tokens) || num(u.completion_tokens);
+  const total = num(u.total_tokens);
+  const i = input || (output === 0 ? total : 0);
+  return { ...(i > 0 ? { i } : {}), ...(output > 0 ? { o: output } : {}) };
 }
 
 export function extractTranscript(

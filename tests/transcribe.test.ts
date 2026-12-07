@@ -12,11 +12,15 @@ const {
 } = await import("../src/providers/transcribe");
 const { __setRequestUrl } = await import("./obsidian-stub");
 const { ProviderError } = await import("../src/providers/base");
+const { setUsageRecorder } = await import("../src/usage/recorder");
 
 const dec = new TextDecoder();
 const bytes = (s: string) => new TextEncoder().encode(s);
 
-afterEach(() => __setRequestUrl(null));
+afterEach(() => {
+  __setRequestUrl(null);
+  setUsageRecorder(null);
+});
 
 describe("buildMultipartBody builds the body requestUrl sends", () => {
   it("a text field gets the right boundary and content disposition", () => {
@@ -208,6 +212,31 @@ describe("transcribeAudio error contract", () => {
     expect(sent.url).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
     expect(dec.decode(sent.body)).toContain("openai/whisper-large-v3");
   });
+
+  it("records request and token usage after a successful transcription", async () => {
+    const calls: Array<{ provider: string; model: string; delta: unknown }> = [];
+    setUsageRecorder((provider, model, delta) => calls.push({ provider, model, delta }));
+    __setRequestUrl(async () => ({
+      status: 200,
+      json: { text: "hello", usage: { total_tokens: 113 } },
+      text: "",
+    }));
+
+    await transcribeAudio({
+      ...base,
+      provider: "openrouter",
+      apiKey: "sk-or-v1-abc",
+      model: "openai/whisper-large-v3-turbo",
+    });
+
+    expect(calls).toEqual([
+      {
+        provider: "openrouter",
+        model: "openai/whisper-large-v3-turbo",
+        delta: { r: 1, i: 113 },
+      },
+    ]);
+  });
 });
 
 describe("getTranscriptionCredential", () => {
@@ -242,5 +271,32 @@ describe("getTranscriptionCredential", () => {
   it("returns null when no key is configured", () => {
     expect(getTranscriptionCredential({})).toBeNull();
     expect(getTranscriptionCredential({ openaiApiKey: "", openrouterApiKey: "   " })).toBeNull();
+  });
+
+  it("honors an explicit voiceProvider override regardless of defaultProvider", () => {
+    expect(
+      getTranscriptionCredential({
+        openaiApiKey: "sk-oai",
+        openrouterApiKey: "sk-or",
+        defaultProvider: "openai",
+        voiceProvider: "openrouter",
+      })
+    ).toEqual({ apiKey: "sk-or", provider: "openrouter" });
+
+    expect(
+      getTranscriptionCredential({
+        openaiApiKey: "sk-oai",
+        openrouterApiKey: "sk-or",
+        defaultProvider: "openrouter",
+        voiceProvider: "openai",
+      })
+    ).toEqual({ apiKey: "sk-oai", provider: "openai" });
+
+    expect(
+      getTranscriptionCredential({
+        openaiApiKey: "sk-oai",
+        voiceProvider: "openrouter",
+      })
+    ).toBeNull();
   });
 });

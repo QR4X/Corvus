@@ -20,6 +20,7 @@ const TEXT_KEYS = [
   "defaultMode",
   "startupChatMode",
   "defaultEffort",
+  "voiceProvider",
   "voiceModel",
   "voiceLanguage",
   "ttsVoice",

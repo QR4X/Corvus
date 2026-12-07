@@ -22,6 +22,7 @@ import { PERMISSION_ICONS, PERMISSION_LABELS } from "../../agent/permissions";
 import type { PermissionLevel } from "../../agent/types";
 import { ELEVEN_MODELS } from "../../providers/elevenlabs";
 import { prettyModelName } from "../../providers/modelDescriptions";
+import { OPENROUTER_STT_MODELS } from "../../providers/transcribe";
 import { FREE_TOKENS_AS_OF } from "../../usage/freeTokens";
 import { OPENAI_TTS_MODELS, OPENAI_VOICES, STT_MODELS } from "../readAloud";
 import type { BoolKey, TextKey } from "./values";
@@ -99,6 +100,8 @@ export interface PickItem {
 const STT_ICONS: Record<string, string> = {
   "gpt-4o-mini-transcribe": "zap",
   "gpt-4o-transcribe": "sparkles",
+  "whisper-large-v3-turbo": "zap",
+  "whisper-large-v3": "sparkles",
   "whisper-1": "history",
 };
 
@@ -503,6 +506,17 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
   ]);
 
   const voiceOn = () => s().voiceEnabled;
+  const effectiveVoiceProvider = (): "openai" | "openrouter" => {
+    if (s().voiceProvider === "openrouter") return "openrouter";
+    if (s().voiceProvider === "openai") return "openai";
+    if (
+      ui.hasCredential("openrouter") &&
+      (!ui.hasCredential("openai") || s().defaultProvider === "openrouter")
+    ) {
+      return "openrouter";
+    }
+    return "openai";
+  };
   const ttsOn = () => s().ttsEnabled;
 
   const openaiReads = () => s().ttsEnabled && s().ttsProvider !== "eleven";
@@ -525,25 +539,74 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
           ],
       }
     ),
+    pickRow(
+      chat,
+      tr("Who listens"),
+      null,
+      tr("Auto picks OpenAI or OpenRouter based on your keys and default provider."),
+      "voiceProvider",
+      () => [
+        { value: "auto", label: tr("Auto"), icon: "wand-sparkles" },
+        {
+          value: "openai",
+          label: ui.hasCredential("openai")
+            ? "OpenAI"
+            : tr("{provider} (needs {what})", { provider: "OpenAI", what: tr("OpenAI key") }),
+          icon: "logo-openai",
+        },
+        {
+          value: "openrouter",
+          label: ui.hasCredential("openrouter")
+            ? "OpenRouter"
+            : tr("{provider} (needs {what})", { provider: "OpenRouter", what: tr("OpenRouter key") }),
+          icon: "logo-openrouter",
+        },
+      ],
+      { visible: voiceOn, aliases: ["transcription", "openrouter", "openai", "voice provider"] }
+    ),
     hintRow(
       ui.hint(tr("Dictation runs on OpenAI or OpenRouter — add that key in Providers.")),
-      () => voiceOn() && !ui.hasCredential("openai") && !ui.hasCredential("openrouter")
+      () =>
+        voiceOn() &&
+        s().voiceProvider !== "openai" &&
+        s().voiceProvider !== "openrouter" &&
+        !ui.hasCredential("openai") &&
+        !ui.hasCredential("openrouter")
+    ),
+    hintRow(
+      ui.hint(tr("Add your OpenAI key in Providers to dictate with OpenAI.")),
+      () => voiceOn() && s().voiceProvider === "openai" && !ui.hasCredential("openai")
+    ),
+    hintRow(
+      ui.hint(tr("Add your OpenRouter key in Providers to dictate with OpenRouter.")),
+      () => voiceOn() && s().voiceProvider === "openrouter" && !ui.hasCredential("openrouter")
     ),
     pickRow(
       chat,
       tr("Ears"),
       null,
       tr(
-        "Mini is quick and cheap; the full one handles names, accents and noise better."
+        "Mini is quick and cheap; the full one handles names, accents and noise better. Fetch OpenRouter models in Providers to load more."
       ),
       "voiceModel",
-      () =>
-        STT_MODELS.map((m) => ({
+      () => {
+        if (effectiveVoiceProvider() === "openrouter") {
+          const discovered = s().discoveredTranscriptions?.openrouter ?? [];
+          const list = [...new Set([...OPENROUTER_STT_MODELS, ...discovered])];
+          if (s().voiceModel && !list.includes(s().voiceModel)) list.push(s().voiceModel);
+          return list.map((m) => ({
+            value: m,
+            label: prettyModelName(m),
+            icon: STT_ICONS[m.replace(/^openai\//, "")] ?? "ear",
+          }));
+        }
+        return STT_MODELS.map((m) => ({
           value: m,
           label: prettyModelName(m),
           icon: STT_ICONS[m] ?? "ear",
-        })),
-      { visible: voiceOn, aliases: ["transcription", "whisper"] }
+        }));
+      },
+      { visible: voiceOn, aliases: ["transcription", "whisper", "openrouter"] }
     ),
     pickRow(
       chat,

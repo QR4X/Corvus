@@ -47,6 +47,8 @@ interface VoiceOptions {
 
   apiKey: () => string;
 
+  provider?: () => "openai" | "openrouter" | undefined;
+
   model: () => string;
 
   language: () => string;
@@ -169,6 +171,7 @@ export function useVoice(opts: VoiceOptions): Voice {
     const blob = new Blob(seg.chunks, { type: seg.mime });
     return transcribeAudio({
       apiKey: optsRef.current.apiKey(),
+      provider: optsRef.current.provider?.(),
       model: optsRef.current.model(),
       language: optsRef.current.language() || undefined,
       filename: `voice.${extensionFor(seg.mime)}`,

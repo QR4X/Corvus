@@ -46,6 +46,7 @@ export class SettingsStore {
 
     s.activeModels = { ...DEFAULT_SETTINGS.activeModels, ...(saved.activeModels ?? {}) };
     s.discoveredEmbeddings = saved.discoveredEmbeddings ?? {};
+    s.discoveredTranscriptions = saved.discoveredTranscriptions ?? {};
     s.discoveredModels = saved.discoveredModels ?? {};
     s.effortConfigs = saved.effortConfigs ?? {};
 

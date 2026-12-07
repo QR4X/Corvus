@@ -27,7 +27,7 @@ import { openaiFreeTierForModel } from "../usage/freeTokens";
 import { buildModelCatalog, byVendor, looseByVendor } from "./modelCatalog";
 import { MULTI_VENDOR_PROVIDERS } from "../providers/vendors";
 import { prettyModelName } from "../providers/modelDescriptions";
-import { speak, stopSpeaking, TTS_PROVIDERS, ttsReady } from "./readAloud";
+import { speak, stopSpeaking, STT_MODELS, TTS_PROVIDERS, ttsReady } from "./readAloud";
 import { samplePhrase, pickSampleLanguage } from "./settings/voiceSample";
 import { elevenVoices } from "../providers/elevenlabs";
 import { hapticsOn, setHapticsEnabled, tap } from "./haptics";
@@ -635,15 +635,17 @@ export class CorvusSettingsTab extends PluginSettingTab {
     try {
 
       const endpointBefore = this.s.ollamaEndpoint;
-      const [models, embeds] = await Promise.all([
+      const [models, embeds, transcriptions] = await Promise.all([
         this.plugin.models.scanModels(providerId),
         this.plugin.models.scanEmbeddings(providerId),
+        this.plugin.models.scanTranscriptions(providerId),
       ]);
 
       if (providerId === "ollama" && this.s.ollamaEndpoint !== endpointBefore) return;
       this.catalog[providerId] = models;
 
       if (embeds.length > 0 || providerId === "ollama") this.repaint("embedding");
+      if (transcriptions.length > 0) this.repaint("pick:voiceModel");
 
       const freeCount = models.filter((m) => this.freeTagFor(providerId, m) !== null).length;
       const parts = [
@@ -653,6 +655,9 @@ export class CorvusSettingsTab extends PluginSettingTab {
         ...(freeCount > 0 ? [tr("{n} free", { n: freeCount })] : []),
         ...(embeds.length > 0
           ? [tr("{n} for Vault Q&A embeddings", { n: embeds.length })]
+          : []),
+        ...(transcriptions.length > 0
+          ? [tr("{n} for voice transcription", { n: transcriptions.length })]
           : []),
       ];
       new Notice(
@@ -1147,6 +1152,17 @@ export class CorvusSettingsTab extends PluginSettingTab {
       value: typeof current === "string" ? current : "",
       onPick: async (v) => {
         await this.writeValue(key, v);
+        if (key === "voiceProvider") {
+          const cur = this.s.voiceModel;
+          if (v === "openai") {
+            const bare = cur.replace(/^openai\//, "");
+            const next = STT_MODELS.includes(bare) ? bare : STT_MODELS[0];
+            if (next !== cur) await this.writeValue("voiceModel", next);
+          } else if (v === "openrouter" && cur && !cur.includes("/")) {
+            await this.writeValue("voiceModel", `openai/${cur}`);
+          }
+          this.repaint("pick:voiceModel");
+        }
         this.repaint(`pick:${key}`);
 
         this.refreshVisibility();

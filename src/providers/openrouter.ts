@@ -49,6 +49,7 @@ const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 const OPENROUTER_MODELS_ENDPOINT = "https://openrouter.ai/api/v1/models";
 
 const OPENROUTER_EMBEDDING_MODELS_ENDPOINT = "https://openrouter.ai/api/v1/embeddings/models";
+const OPENROUTER_TRANSCRIPTION_MODELS_ENDPOINT = "https://openrouter.ai/api/v1/audio/transcriptions/models";
 
 export function nextPageUrl(json: unknown): string | null {
   const next = (json as { links?: { next?: unknown } } | null)?.links?.next;
@@ -293,6 +294,24 @@ class OpenRouterProvider implements Provider {
         .map((m) => m.id)
         .filter(isEmbeddingModelId)
         .sort();
+    } catch {
+      return [];
+    }
+  }
+
+  async listTranscriptionModels(apiKey: string): Promise<string[]> {
+    if (!apiKey || !apiKey.trim()) return [];
+    const headers = { Authorization: `Bearer ${apiKey.trim()}`, ...APP_HEADERS };
+    try {
+      const ids: string[] = [];
+      let url: string | null = OPENROUTER_TRANSCRIPTION_MODELS_ENDPOINT;
+      for (let page = 0; url && page < 5; page++) {
+        const res = await requestUrl({ url, method: "GET", headers, throw: false });
+        if (res.status < 200 || res.status >= 300) break;
+        ids.push(...modelsFrom(res.json).map((m) => m.id));
+        url = nextPageUrl(res.json);
+      }
+      return [...new Set(ids)].sort();
     } catch {
       return [];
     }

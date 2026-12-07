@@ -99,6 +99,25 @@ export class ModelScanner {
     return ids;
   }
 
+  async scanTranscriptions(providerId: string): Promise<string[]> {
+    const p = getProvider(providerId) as {
+      listTranscriptionModels?: (credential: string) => Promise<string[]>;
+    };
+    if (!p.listTranscriptionModels) return [];
+    let ids: string[];
+    try {
+      ids = await p.listTranscriptionModels(providerCredential(this.s, providerId));
+    } catch {
+      return [];
+    }
+    if (ids.length === 0) return [];
+    const map = this.s.discoveredTranscriptions ?? {};
+    map[providerId] = mergeDiscovered(map[providerId], ids);
+    this.s.discoveredTranscriptions = map;
+    await this.host.save();
+    return ids;
+  }
+
   async syncOllama(opts: { onlyFactoryList: boolean }): Promise<string[] | null> {
     const s = this.s;
     if (!s.ollamaEndpoint) return null;

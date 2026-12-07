@@ -745,6 +745,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
       const cred = getTranscriptionCredential(plugin.settings);
       return cred?.apiKey ?? "";
     },
+    provider: () => getTranscriptionCredential(plugin.settings)?.provider,
     model: () => plugin.settings.voiceModel,
     language: () => plugin.settings.voiceLanguage,
     onTranscript: setLiveText,
