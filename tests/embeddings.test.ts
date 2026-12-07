@@ -1,4 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { mergeDiscovered } from "../src/rag/discovered";
+import { arrayBufferToDataUrl } from "../src/rag/embeddings";
 import {
   isEmbeddingModelId,
   inferEmbeddingSpec,
@@ -82,5 +84,40 @@ describe("discovered model registry", () => {
     expect(spec.provider).toBe("openrouter");
     expect(spec.model).toBe("baai/bge-m3");
     expect(spec.discovered).toBe(true);
+  });
+});
+
+describe("discovered embedding models", () => {
+  it("merges without duplicates and keeps existing models first", () => {
+    expect(mergeDiscovered(["a", "b"], ["b", "c"])).toEqual(["a", "b", "c"]);
+    expect(mergeDiscovered(undefined, ["x"])).toEqual(["x"]);
+  });
+});
+
+describe("arrayBufferToDataUrl", () => {
+  const bytes = (n: number) => {
+    const b = new Uint8Array(n);
+    for (let i = 0; i < n; i++) b[i] = (i * 31 + 7) & 255;
+    return b;
+  };
+
+  it("matches Node base64 across several chunks", () => {
+    const b = bytes(100_000);
+    expect(arrayBufferToDataUrl(b.buffer as ArrayBuffer, "image/png")).toBe(
+      "data:image/png;base64," + Buffer.from(b).toString("base64")
+    );
+  });
+
+  it("covers all 256 byte values", () => {
+    const b = new Uint8Array(256).map((_, i) => i);
+    expect(arrayBufferToDataUrl(b.buffer, "image/jpeg")).toBe(
+      "data:image/jpeg;base64," + Buffer.from(b).toString("base64")
+    );
+  });
+
+  it("turns an empty buffer into an empty data URL", () => {
+    expect(arrayBufferToDataUrl(new ArrayBuffer(0), "image/png")).toBe(
+      "data:image/png;base64,"
+    );
   });
 });

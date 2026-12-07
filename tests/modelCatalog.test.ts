@@ -4,6 +4,8 @@ import {
   getModelCapabilities,
 } from "../src/providers/modelCapabilities";
 import { buildModelCatalog, byVendor } from "../src/ui/modelCatalog";
+import { getContextWindow } from "../src/core/contextWindows";
+import { prettyModelName } from "../src/providers/modelDescriptions";
 
 describe("getFreeDailyTokens", () => {
   it("returns both shared-traffic program quotas", () => {
@@ -121,5 +123,52 @@ describe("buildModelCatalog", () => {
 
     const byMaker = byVendor(roles);
     expect(byMaker[0].vendor.name).toBe("OpenRouter");
+  });
+});
+
+describe("getContextWindow", () => {
+  it("matches known models exactly", () => {
+    expect(getContextWindow("gpt-4o")).toBe(128_000);
+    expect(getContextWindow("claude-opus-4-8")).toBe(200_000);
+    expect(getContextWindow("gpt-5")).toBe(256_000);
+  });
+
+  it("matches dated versions by prefix", () => {
+    expect(getContextWindow("gpt-4o-2024-08-06")).toBe(128_000);
+    expect(getContextWindow("claude-opus-4-8-20260101")).toBe(200_000);
+  });
+
+  it("falls back to 128k for unknown models", () => {
+    expect(getContextWindow("random-model-xyz")).toBe(128_000);
+    expect(getContextWindow("")).toBe(128_000);
+  });
+});
+
+describe("prettyModelName", () => {
+  it("keeps the size apart from the version", () => {
+    expect(prettyModelName("meta/llama-3.2-11b-vision-instruct")).toBe("Llama 3.2 11B Vision Instruct");
+    expect(prettyModelName("meta/llama-3.1-8b-instruct")).toBe("Llama 3.1 8B Instruct");
+    expect(prettyModelName("qwen/qwen2.5-7b-instruct")).toBe("Qwen2.5 7B Instruct");
+    expect(prettyModelName("google/gemma-3-27b-it")).toBe("Gemma 3 27B IT");
+    expect(prettyModelName("qwen/qwen3-235b-a22b")).toBe("Qwen3 235B A22B");
+    expect(prettyModelName("mistralai/mixtral-8x7b-instruct")).toBe("Mixtral 8x7B Instruct");
+  });
+
+  it("still joins version numbers", () => {
+    expect(prettyModelName("claude-opus-4-8")).toBe("Opus 4.8");
+    expect(prettyModelName("claude-3-5-sonnet-20241022")).toBe("3.5 Sonnet 20241022");
+    expect(prettyModelName("gpt-5.4-mini")).toBe("GPT 5.4 Mini");
+    expect(prettyModelName("gemini-2.5-flash")).toBe("Gemini 2.5 Flash");
+  });
+
+  it("keeps the size from an Ollama tag and drops the rest", () => {
+    expect(prettyModelName("llama3.2:3b")).toBe("Llama3.2 3B");
+    expect(prettyModelName("qwen3-embedding:0.6b")).toBe("Qwen3 Embedding 0.6B");
+    expect(prettyModelName("nomic-embed-text:latest")).toBe("Nomic Embed Text");
+    expect(prettyModelName("meta-llama/llama-3.2-3b-instruct:free")).toBe("Llama 3.2 3B Instruct");
+  });
+
+  it("names openrouter/auto Auto Router", () => {
+    expect(prettyModelName("openrouter/auto")).toBe("Auto Router");
   });
 });

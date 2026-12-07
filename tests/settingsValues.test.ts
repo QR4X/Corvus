@@ -51,7 +51,7 @@ describe("writeControl", () => {
     }
   });
 
-  it("treats no API key as a control", () => {
+  it("treats no API key or font setting as a control", () => {
     for (const key of [
       "openaiApiKey",
       "anthropicApiKey",
@@ -59,6 +59,8 @@ describe("writeControl", () => {
       "openrouterApiKey",
       "nimApiKey",
       "elevenApiKey",
+      "uiFontFamily",
+      "uiFontSize",
     ]) {
       expect(isControlKey(key), key).toBe(false);
     }
