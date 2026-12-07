@@ -63,6 +63,11 @@ const NAMES: Record<string, string> = {
   thudm: "THUDM",
   inclusionai: "inclusionAI",
   thinkingmachines: "Thinking Machines",
+  elevenlabs: "ElevenLabs",
+  deepgram: "Deepgram",
+  assemblyai: "AssemblyAI",
+  "fish-audio": "Fish Audio",
+  moondream: "Moondream",
 };
 
 const ORDER = [

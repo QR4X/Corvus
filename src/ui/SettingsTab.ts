@@ -1128,6 +1128,7 @@ export class CorvusSettingsTab extends PluginSettingTab {
         ev,
         items.map((i) => ({
           label: i.label,
+          group: i.group,
           icon: i.icon,
           glyph: i.glyph,
           checked: i.value === value,
