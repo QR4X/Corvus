@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { __notices } from "obsidian";
 import { SettingsStore } from "../src/settingsStore";
 import { OLLAMA_DEFAULTS_UNTIL_0923, OLLAMA_LOCAL } from "../src/core/ollamaDefault";
-import type { CorvusSettings } from "../src/settings";
+import { DEAD_FIELDS, migrateLegacyFields } from "../src/core/legacySettings";
+import { DEFAULT_SETTINGS, SECRET_FIELDS, type CorvusSettings } from "../src/settings";
 
 function setup(opts: { saved?: unknown; file?: string; secrets?: boolean; failSave?: boolean } = {}) {
   const files = new Map<string, string>();
@@ -165,5 +166,33 @@ describe("SettingsStore.save", () => {
     bad.store.onChange(cb2);
     await bad.store.save();
     expect(cb2).not.toHaveBeenCalled();
+  });
+});
+
+describe("secret fields", () => {
+  it("every *ApiKey setting is stored in the keychain, never in data.json", () => {
+    const apiKeys = Object.keys(DEFAULT_SETTINGS).filter((k) => k.endsWith("ApiKey"));
+    expect(apiKeys).toEqual(expect.arrayContaining(["openaiApiKey", "elevenApiKey"]));
+    const plain = apiKeys.filter((k) => !(SECRET_FIELDS as readonly string[]).includes(k));
+    expect(plain).toEqual([]);
+  });
+});
+
+describe("cleanup of fields nothing reads anymore", () => {
+  it("drops dead fields from in-memory settings so the next save omits them", () => {
+    const s: Record<string, unknown> = {
+      roleModels: { chat: {} },
+      modelProvider: {},
+      uiFontFamily: "Arial",
+      uiFontSize: "20",
+      language: "pt-BR",
+      chatsPath: "corvus/chats",
+    };
+    migrateLegacyFields(s);
+    expect(s).toEqual({ chatsPath: "corvus/chats" });
+  });
+
+  it("keeps dead fields out of the factory defaults", () => {
+    for (const key of DEAD_FIELDS) expect(DEFAULT_SETTINGS).not.toHaveProperty(key);
   });
 });

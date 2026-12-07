@@ -9,6 +9,7 @@
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "lint": "eslint src",
     "test": "vitest run",
+    "test:fast": "vitest run tests/settingsStore.test.ts tests/settingsValues.test.ts tests/chatPersistence.test.ts tests/conversation.test.ts tests/agentTools.test.ts tests/providers.stream.test.ts tests/embeddings.test.ts tests/pricing.test.ts tests/cssLint.test.ts",
     "test:watch": "vitest",
     "size": "node scripts/size-report.mjs",
     "deploy:output": "node scripts/deploy.mjs",

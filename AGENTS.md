@@ -9,6 +9,7 @@ edit notes. TypeScript, Preact, Zustand, six LLM providers, user-supplied keys.
 - Install: `npm install`
 - Build (typecheck + bundle): `npm run build`
 - Typecheck only: `npx tsc -noEmit -skipLibCheck`
+- Fast core tests: `npm run test:fast`
 - All tests: `npm test`
 - One test file: `npx vitest run tests/<name>.test.ts`
 - Watch tests: `npm run test:watch`
@@ -55,9 +56,13 @@ edit notes. TypeScript, Preact, Zustand, six LLM providers, user-supplied keys.
 
 ## Testing
 
-- Vitest. Test files live flat in `tests/`; test behavior, not source text.
-- Run `npm test` before finishing; use a single-file run while iterating.
-- Every new behavior ships with a test.
+- Vitest. Test files live flat in `tests/`; test observable behavior through public interfaces, not implementation details or source text.
+- Never parse `styles/main.css` or `.ts` files with regexes in tests (sole exception: `tests/cssLint.test.ts` for Obsidian store review rules).
+- Avoid micro-files: add new tests to the matching domain test file instead of creating a new file for 1 to 3 cases.
+- Avoid duplicate branch coverage: before adding a test mirroring a neighbor, verify the production code branches on that difference; use parameterized loops or tables for input matrices.
+- Keep tests fast and offline: never hit real networks or sleep on real timers; pass `{ interval: 5 }` to `vi.waitFor` or use fake timers.
+- Run `npm run test:fast` (or a single file) while iterating; run `npm test` before committing.
+- Every new non-trivial behavior ships with a focused test.
 
 ## Forbidden
 

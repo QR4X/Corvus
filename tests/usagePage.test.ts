@@ -1,6 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import {
   searchOptions,
   topChats,
@@ -315,87 +313,5 @@ describe("filters worth showing", () => {
         []
       )
     ).toBe(true);
-  });
-});
-
-const CSS = readFileSync(resolve(__dirname, "../styles/main.css"), "utf8");
-const CSS_NO_COMMENTS = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-
-function block(needle: string): string {
-  const i = CSS_NO_COMMENTS.indexOf(needle);
-  expect(i, `selector missing from CSS: ${needle}`).toBeGreaterThan(-1);
-  const open = CSS_NO_COMMENTS.indexOf("{", i);
-  return CSS_NO_COMMENTS.slice(open + 1, CSS_NO_COMMENTS.indexOf("}", open));
-}
-
-describe("usage page styles", () => {
-  it("styles the report action like a top bar action", () => {
-    expect(CSS).toMatch(
-      /button\.corvus-sheet-action,\s*\.corvus-root button\.corvus-topbar-action\s*\{/
-    );
-  });
-
-  it("keeps filter pills at their natural size", () => {
-    expect(block(".corvus-root .corvus-usage-dim button.corvus-choice {")).toContain(
-      "flex: 0 0 auto"
-    );
-  });
-
-  it("lays out each dimension as one horizontally scrolling row that never wraps", () => {
-    const b = block(".corvus-root .corvus-usage-dim .corvus-choices {");
-    expect(b).toContain("flex-wrap: nowrap");
-    expect(b).toContain("overflow-x: auto");
-    expect(b).toContain("margin: 0 calc(var(--corvus-gutter) * -1)");
-    expect(b).toContain("padding: 0 var(--corvus-gutter)");
-    expect(b).not.toMatch(/mask-image/);
-  });
-
-  it("hides the module icon instead of truncating the title on narrow cards", () => {
-    expect(block(".corvus-root .corvus-usage.is-hero .corvus-mod {")).toContain(
-      "container-type: inline-size"
-    );
-    const i = CSS_NO_COMMENTS.search(/@container \(max-width: [\d.]+px\)/);
-    expect(i, "the narrow card rule is missing").toBeGreaterThan(-1);
-    const rule = CSS_NO_COMMENTS.slice(i, CSS_NO_COMMENTS.indexOf("}", i));
-    expect(rule).toContain(".corvus-mod-title.has-icon .corvus-icon");
-    expect(rule).toContain("display: none");
-  });
-
-  it("stretches lists inside a section block", () => {
-    expect(block(".corvus-root .corvus-home-block > .corvus-usage-list {")).toContain(
-      "align-self: stretch"
-    );
-  });
-
-  it("sizes the module icon through the token, not the attribute", () => {
-    expect(block(".corvus-root .corvus-mod-title.has-icon {")).toMatch(
-      /--icon-size:\s*\d+px/
-    );
-  });
-
-  it("uses muted, never faint, text for information on a card", () => {
-    for (const sel of [
-      ".corvus-root .corvus-usage-line {",
-      ".corvus-root .corvus-usage-sub {",
-      ".corvus-root .corvus-usage-sep {",
-      ".corvus-root .corvus-usage-approx {",
-      ".corvus-root .corvus-usage-row-sub {",
-      ".corvus-root .corvus-usage-row-pct {",
-      ".corvus-root .corvus-usage-dim-label {",
-    ]) {
-      const b = block(sel);
-      expect(b, sel).toContain("var(--text-muted)");
-      expect(b, sel).not.toContain("var(--text-faint)");
-    }
-  });
-
-  it("spaces filter groups further apart than the pills inside them", () => {
-    expect(block(".corvus-root .corvus-home-block.corvus-usage-filters {")).toContain(
-      "gap: var(--corvus-5)"
-    );
-    expect(block(".corvus-root .corvus-usage-dim {")).toContain("gap: var(--corvus-2)");
-    expect(block(".corvus-root .corvus-usage-dim .corvus-choices {")).toContain(
-      "gap: 10px"
-    );
   });
 });

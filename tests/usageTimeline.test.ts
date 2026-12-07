@@ -1,6 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import {
   shortDay,
   daysBetween,
@@ -162,79 +160,5 @@ describe("labels", () => {
     expect(shortDay("2026-09-11")).toBe("Sep 11");
     expect(shortDay("2026-09-11", true)).toBe("Sep 11, 2026");
     expect(shortDay("nothing")).toBe("nothing");
-  });
-});
-
-const CSS_NO_COMMENTS = readFileSync(resolve(__dirname, "../styles/main.css"), "utf8").replace(
-  /\/\*[\s\S]*?\*\//g,
-  ""
-);
-
-function block(needle: string): string {
-  const sel = needle.replace(/\{$/, "").trim();
-  const re = new RegExp(
-    `(?:^|\\})\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`
-  );
-  const m = CSS_NO_COMMENTS.match(re);
-  expect(m, `selector missing from CSS or not on its own: ${sel}`).not.toBeNull();
-  return m![1];
-}
-
-describe("chart styles", () => {
-  it("draws both series as two shades of the app accent color", () => {
-    const b = block(".corvus-root .corvus-chart {");
-    expect(b).toContain("--corvus-serie-in: var(--corvus-accent)");
-    expect(b).toMatch(/--corvus-serie-out:\s*color-mix\(/);
-    const out = b.slice(b.indexOf("--corvus-serie-out"));
-    expect(out).toContain("var(--text-normal)");
-    expect(out).not.toContain("var(--background-primary)");
-  });
-
-  it("marks the selected column with an underline instead of filling it", () => {
-    const b = block(".corvus-root button.corvus-chart-col.is-on {");
-    expect(b).toContain("inset 0 -2px 0 var(--corvus-accent)");
-    expect(b).not.toContain("background-color");
-  });
-
-  it("keeps the chart card width independent of its text", () => {
-    expect(block(".corvus-root .corvus-chart {")).toContain("align-self: stretch");
-  });
-
-  it("caps bar width and sets a minimum bar height", () => {
-    expect(block(".corvus-root .corvus-chart-stack {")).toContain(
-      "width: min(100%, 24px)"
-    );
-    expect(block(".corvus-root .corvus-chart-bar {")).toContain("min-height: 2px");
-  });
-
-  it("separates bar parts and columns with card-colored gaps, not borders", () => {
-    expect(block(".corvus-root .corvus-chart-plot {")).toContain("gap: 2px");
-    expect(block(".corvus-root .corvus-chart-bar.is-out.has-in {")).toContain(
-      "margin-bottom: 2px"
-    );
-    expect(block(".corvus-root .corvus-chart-bar {")).not.toContain("border:");
-  });
-});
-
-describe("empty chart styles", () => {
-  it("never uses the series colors for placeholder bars", () => {
-    const b = block(".corvus-root .corvus-chart-bar.is-ghost {");
-    expect(b).toMatch(/color-mix\(in srgb, var\(--text-normal\) \d+%/);
-    expect(b).not.toContain("--corvus-serie");
-  });
-
-  it("hides the axis line when there is no data", () => {
-    expect(block(".corvus-root .corvus-chart.is-empty .corvus-chart-plot {")).toContain(
-      "border-bottom-color: transparent"
-    );
-  });
-
-  it("shares the column track between the button and the empty span", () => {
-    const b = block(".corvus-root .corvus-chart-col {");
-    expect(b).toContain("flex: 1 1 0");
-    expect(b).toContain("height: 100%");
-    expect(block(".corvus-root button.corvus-chart-col {")).toContain(
-      "cursor: pointer"
-    );
   });
 });

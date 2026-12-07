@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { vaultEnabled, vaultDefault } from "../src/core/vaultContext";
 
 import {
   CORVUS_HIDDEN,
@@ -85,5 +86,24 @@ describe("shouldMigrate", () => {
     expect(
       shouldMigrate({ ...base, sourceExists: false, targetExists: true })
     ).toBe(false);
+  });
+});
+
+describe("vaultDefault and vaultEnabled", () => {
+  it("starts Vault Q&A and Agent with the vault on, Chat and unknown modes off", () => {
+    expect(vaultDefault("vault-qa")).toBe(true);
+    expect(vaultDefault("agent")).toBe(true);
+    expect(vaultDefault("chat")).toBe(false);
+    expect(vaultDefault("research")).toBe(false);
+    expect(vaultDefault("")).toBe(false);
+  });
+
+  it("uses the mode default when null and lets user choice override both ways", () => {
+    expect(vaultEnabled("chat", null)).toBe(false);
+    expect(vaultEnabled("agent", null)).toBe(true);
+    expect(vaultEnabled("chat", true)).toBe(true);
+    expect(vaultEnabled("agent", false)).toBe(false);
+    expect(vaultEnabled("vault-qa", null)).toBe(true);
+    expect(vaultEnabled("vault-qa", false)).toBe(false);
   });
 });

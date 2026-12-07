@@ -69,7 +69,7 @@ afterEach(() => {
 async function speaking(text: string, opts: Parameters<typeof speak>[2] = {}) {
   const playing = vi.fn();
   const speech = speak(plugin, text, { ...opts, onPlaying: playing });
-  await vi.waitFor(() => expect(playing).toHaveBeenCalled());
+  await vi.waitFor(() => expect(playing).toHaveBeenCalled(), { interval: 5 });
   return { speech };
 }
 
@@ -116,7 +116,7 @@ describe("speak", () => {
     } as unknown as Parameters<typeof speak>[0];
     const playing = vi.fn();
     const speech = speak(eleven, "Hi! I am Rafael", { voice: "clone-id", onPlaying: playing });
-    await vi.waitFor(() => expect(playing).toHaveBeenCalled());
+    await vi.waitFor(() => expect(playing).toHaveBeenCalled(), { interval: 5 });
     expect(urls).toHaveLength(1);
     expect(urls[0]).toMatch(/\/text-to-speech\/clone-id$/);
     stopSpeaking();
@@ -162,7 +162,7 @@ describe("speak", () => {
   it("does not show 'Playback blocked' when stopped before playback starts", async () => {
     FakeAudio.hold = true;
     const speech = speak(plugin, "Hi");
-    await vi.waitFor(() => expect(FakeAudio.reject).not.toBeNull());
+    await vi.waitFor(() => expect(FakeAudio.reject).not.toBeNull(), { interval: 5 });
     stopSpeaking();
     FakeAudio.reject?.(new Error("The play() request was interrupted by a call to pause()."));
     expect(await settled(speech)).toBe("released");
@@ -172,7 +172,7 @@ describe("speak", () => {
   it("still shows a notice for a real refusal nobody caused", async () => {
     FakeAudio.hold = true;
     const speech = speak(plugin, "Hi");
-    await vi.waitFor(() => expect(FakeAudio.reject).not.toBeNull());
+    await vi.waitFor(() => expect(FakeAudio.reject).not.toBeNull(), { interval: 5 });
     FakeAudio.reject?.(new Error("NotAllowedError"));
     await speech;
     expect(__notices).toContain("Playback blocked: NotAllowedError");

@@ -1,6 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import {
   buildSettingsTree,
   TABS,
@@ -263,20 +261,6 @@ describe("tabs", () => {
       .flatMap((g) => g.items)
       .find((r) => r.name === "Gemini API key");
     expect(row && tree.places.get(row)).toEqual({ tab: "providers", provider: "gemini" });
-  });
-
-  it("has CSS hiding every tab and provider the tree uses", () => {
-    const css = readFileSync(resolve(__dirname, "../styles/main.css"), "utf8");
-    for (const t of TABS) {
-      expect(css, t.id).toContain(
-        `.corvus-settings-root:not([data-corvus-tab="${t.id}"]) .corvus-set-tab-${t.id}`
-      );
-    }
-    for (const p of PROVIDERS) {
-      expect(css, p.id).toContain(
-        `.corvus-settings-root:not([data-corvus-prov="${p.id}"]) .corvus-set-prov-${p.id}`
-      );
-    }
   });
 });
 

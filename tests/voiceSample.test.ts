@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { samplePhrase, pickSampleLanguage } from "../src/ui/settings/voiceSample";
 import { SPEECH_LANGS } from "../src/ui/settings/tree";
+import { extensionFor } from "../src/ui/useVoice";
 
 describe("pickSampleLanguage", () => {
   it("the dictation language wins over the Obsidian language", () => {
@@ -45,5 +46,19 @@ describe("samplePhrase", () => {
 
   it("an unknown language speaks English", () => {
     expect(samplePhrase("Ash", "xx")).toBe(samplePhrase("Ash", "en"));
+  });
+});
+
+describe("extensionFor", () => {
+  it("follows the container the device picked", () => {
+    expect(extensionFor("audio/webm;codecs=opus")).toBe("webm");
+    expect(extensionFor("audio/mp4")).toBe("mp4");
+    expect(extensionFor("audio/ogg;codecs=opus")).toBe("ogg");
+    expect(extensionFor("audio/wav")).toBe("wav");
+  });
+
+  it("falls back to webm, which Chromium records, for unknown types", () => {
+    expect(extensionFor("")).toBe("webm");
+    expect(extensionFor("audio/x-anything")).toBe("webm");
   });
 });

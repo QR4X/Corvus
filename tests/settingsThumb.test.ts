@@ -1,6 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { putThumb, seedThumb, thumbOf } from "../src/ui/settings/thumb";
 
 function makeRow(active: { left: number; width: number } | null, vars: Record<string, string> = {}) {
@@ -82,17 +80,5 @@ describe("a remounted row starts where the old one was", () => {
     seedThumb(newRow.row, null);
     seedThumb(newRow.row, { x: "", w: "" });
     expect(newRow.style.size).toBe(0);
-  });
-});
-
-describe("settings segment CSS", () => {
-  const CSS = readFileSync(resolve(__dirname, "../styles/main.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  it("disables the transition on .corvus-seg.is-placing::before", () => {
-    expect(CSS).toMatch(/\.corvus-settings-root \.corvus-seg\.is-placing::before\s*\{\s*transition:\s*none;\s*\}/);
-  });
-
-  it("the tab bar resets the right margin app.css gives the first child", () => {
-    const body = CSS.match(/\.corvus-settings-root \.corvus-settings-nav\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(body).toMatch(/margin:\s*0 0 var\(--size-4-3\);/);
   });
 });
