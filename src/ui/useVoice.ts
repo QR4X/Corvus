@@ -8,11 +8,11 @@ import {
 } from "./voiceSegments";
 import { tr } from "../i18n/tr";
 
-const INTERIM_MS = 3000;
+const INTERIM_MS = 2000;
 
-const FIRST_INTERIM_MS = 1500;
+const FIRST_INTERIM_MS = 900;
 
-const TIMESLICE_MS = 1000;
+const TIMESLICE_MS = 250;
 
 const AUDIO_BPS = 64000;
 
@@ -314,7 +314,7 @@ export function useVoice(opts: VoiceOptions): Voice {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
-          echoCancellation: true,
+          echoCancellation: false,
           noiseSuppression: true,
           autoGainControl: true,
         },
@@ -345,6 +345,17 @@ export function useVoice(opts: VoiceOptions): Voice {
     setSeconds(0);
 
     setLevels(new Array(LEVEL_SLOTS).fill(0));
+
+    try {
+      const ctx = new AudioContext();
+      audioCtxRef.current = ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      analyserRef.current = analyser;
+      bufRef.current = new Uint8Array(analyser.frequencyBinCount);
+    } catch { void 0; }
 
     const rec = openRecorder(0);
     if (!rec) return false;
@@ -406,21 +417,12 @@ export function useVoice(opts: VoiceOptions): Voice {
       if (active?.state !== "recording") return;
 
       active.requestData();
-      void transcribePartial();
+      window.setTimeout(() => void transcribePartial(), 60);
     };
     firstInterimRef.current = window.setTimeout(requestInterim, FIRST_INTERIM_MS);
     interimRef.current = window.setInterval(requestInterim, INTERIM_MS);
 
-    try {
-      const ctx = new AudioContext();
-      audioCtxRef.current = ctx;
-      const src = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      src.connect(analyser);
-      analyserRef.current = analyser;
-      bufRef.current = new Uint8Array(analyser.frequencyBinCount);
-
+    if (analyserRef.current) {
       let last = 0;
       const sample = () => {
         rafRef.current = window.requestAnimationFrame(sample);
@@ -431,7 +433,7 @@ export function useVoice(opts: VoiceOptions): Voice {
         if (level !== null) setLevels((prev) => [...prev, level].slice(-LEVEL_SLOTS));
       };
       sample();
-    } catch { void 0; }
+    }
 
     setState("recording");
     return true;

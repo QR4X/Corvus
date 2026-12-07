@@ -771,6 +771,8 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
     if (!ok) {
       setArming(false);
       warn();
+    } else {
+      screen();
     }
   };
   useEffect(() => {
@@ -1160,7 +1162,11 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
 
             <div className="corvus-swap-row">
               <div className="corvus-voice-side">
-                {liveText && <p className="corvus-voice-live">{liveText}</p>}
+                {(liveText || (arming && voice.state === "idle")) && (
+                  <p className="corvus-voice-live">
+                    {liveText || tr("Starting microphone…")}
+                  </p>
+                )}
                 <VoiceDock voice={voice} />
               </div>
             </div>
