@@ -209,7 +209,6 @@ export async function transcribeAudio(
       },
     };
     if (opts.language) payload.language = opts.language;
-    if (opts.prompt?.trim()) payload.prompt = opts.prompt.trim();
     body = JSON.stringify(payload);
   } else {
     const fields: MultipartField[] = [

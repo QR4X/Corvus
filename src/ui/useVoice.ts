@@ -167,22 +167,13 @@ export function useVoice(opts: VoiceOptions): Voice {
     );
   }, []);
 
-  const upload = useCallback(async (seg: Segment, segIndex?: number) => {
+  const upload = useCallback(async (seg: Segment) => {
     const blob = new Blob(seg.chunks, { type: seg.mime });
-    const prevText =
-      segIndex !== undefined && segIndex > 0
-        ? finalsRef.current
-            .slice(0, segIndex)
-            .filter((t): t is string => Boolean(t))
-            .join(" ")
-            .slice(-200)
-        : undefined;
     return transcribeAudio({
       apiKey: optsRef.current.apiKey(),
       provider: optsRef.current.provider?.(),
       model: optsRef.current.model(),
       language: optsRef.current.language() || undefined,
-      prompt: prevText || undefined,
       filename: `voice.${extensionFor(seg.mime)}`,
       data: new Uint8Array(await blob.arrayBuffer()),
     });
@@ -193,7 +184,7 @@ export function useVoice(opts: VoiceOptions): Voice {
       const seg = segsRef.current[i];
       if (!seg || seg.chunks.length === 0) return;
       try {
-        const text = await upload(seg, i);
+        const text = await upload(seg);
         finalsRef.current[i] = text.trim();
         failedRef.current.delete(i);
         publish();
@@ -211,10 +202,10 @@ export function useVoice(opts: VoiceOptions): Voice {
     if (!rec || rec.state !== "recording") return;
     const i = currentSegRef.current;
     const seg = segsRef.current[i];
-    if (!seg || seg.chunks.length === 0) return;
+    if (!seg || seg.chunks.length === 0 || seg.mime.includes("mp4")) return;
     partialBusyRef.current = true;
     try {
-      const text = await upload({ chunks: [...seg.chunks], mime: seg.mime }, i);
+      const text = await upload({ chunks: [...seg.chunks], mime: seg.mime });
 
       if (
         currentSegRef.current === i &&

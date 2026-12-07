@@ -176,7 +176,7 @@ describe("transcribeAudio error contract", () => {
     await expect(transcribeAudio(base)).rejects.toBeInstanceOf(ProviderError);
   });
 
-  it("supports OpenRouter with JSON input_audio, language, prompt and an openai/ model prefix", async () => {
+  it("supports OpenRouter with JSON input_audio, language and an openai/ model prefix", async () => {
     let sent: any = null;
     __setRequestUrl(async (opts: any) => {
       sent = opts;
@@ -189,7 +189,7 @@ describe("transcribeAudio error contract", () => {
       model: "whisper-1",
       filename: "voice.mp4",
       language: "de",
-      prompt: "vorheriger Kontext",
+      prompt: "ignored for openrouter",
     });
 
     expect(res).toBe("transcript via openrouter");
@@ -202,7 +202,7 @@ describe("transcribeAudio error contract", () => {
     expect(body.input_audio.format).toBe("m4a");
     expect(body.input_audio.data).toBe(Buffer.from("audio").toString("base64"));
     expect(body.language).toBe("de");
-    expect(body.prompt).toBe("vorheriger Kontext");
+    expect(body.prompt).toBeUndefined();
   });
 
   it("OpenRouter keeps models that already have a slash prefix", async () => {
