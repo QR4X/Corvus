@@ -90,14 +90,23 @@ export function pickSide(params: {
   viewportHeight: number;
 
   popoverHeight: number;
+
+  topInset?: number;
+
+  bottomInset?: number;
+
+  cap?: number;
 }): { direction: "down" | "up"; maxHeight: number } {
-  const { anchor, viewportHeight, popoverHeight } = params;
-  const spaceBelow = viewportHeight - MARGIN - anchor.bottom;
-  const spaceAbove = anchor.top - MARGIN;
+  const { anchor, viewportHeight, popoverHeight, topInset = MARGIN, bottomInset = MARGIN, cap } = params;
+  const topPad = Math.max(MARGIN, topInset);
+  const bottomPad = Math.max(MARGIN, bottomInset);
+  const spaceBelow = viewportHeight - bottomPad - anchor.bottom;
+  const spaceAbove = anchor.top - topPad;
   const direction = popoverHeight <= spaceBelow || spaceBelow >= spaceAbove ? "down" : "up";
+  const rawMax = Math.max(0, Math.floor(direction === "down" ? spaceBelow : spaceAbove));
   return {
     direction,
-    maxHeight: Math.max(0, Math.floor(direction === "down" ? spaceBelow : spaceAbove)),
+    maxHeight: cap !== undefined ? Math.min(rawMax, cap) : rawMax,
   };
 }
 
@@ -216,10 +225,17 @@ export function openActions(
       popover.addClass("is-down");
       popover.removeClass("is-up");
       popover.setCssStyles({ width: `${r.width}px`, maxHeight: "" });
+      const cs = win.getComputedStyle?.(doc.body);
+      const safeTop = parseFloat(cs?.getPropertyValue("--safe-area-inset-top") || "0") || 0;
+      const safeBottom = parseFloat(cs?.getPropertyValue("--safe-area-inset-bottom") || "0") || 0;
+      const headerClearance = safeTop > 0 ? safeTop + 56 : MARGIN;
       const { direction, maxHeight } = pickSide({
         anchor: r,
         viewportHeight: win.innerHeight,
         popoverHeight: popover.offsetHeight,
+        topInset: headerClearance,
+        bottomInset: safeBottom + MARGIN,
+        cap: Math.min(360, Math.floor(win.innerHeight * 0.48)),
       });
       const down = direction === "down";
       popover.toggleClass("is-down", down);

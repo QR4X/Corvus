@@ -1,10 +1,10 @@
 export const SILENCE_LEVEL = 0.05;
 
-export const SILENCE_MS = 350;
+export const SILENCE_MS = 900;
 
-export const MIN_SEGMENT_MS = 2500;
+export const MIN_SEGMENT_MS = 6000;
 
-export const MAX_SEGMENT_MS = 12000;
+export const MAX_SEGMENT_MS = 25000;
 
 export function shouldRotate(p: {
   durationMs: number;

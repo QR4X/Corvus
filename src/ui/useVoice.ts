@@ -14,7 +14,7 @@ const FIRST_INTERIM_MS = 1500;
 
 const TIMESLICE_MS = 1000;
 
-const AUDIO_BPS = 32000;
+const AUDIO_BPS = 64000;
 
 const LEVEL_MS = 60;
 
@@ -167,13 +167,22 @@ export function useVoice(opts: VoiceOptions): Voice {
     );
   }, []);
 
-  const upload = useCallback(async (seg: Segment) => {
+  const upload = useCallback(async (seg: Segment, segIndex?: number) => {
     const blob = new Blob(seg.chunks, { type: seg.mime });
+    const prevText =
+      segIndex !== undefined && segIndex > 0
+        ? finalsRef.current
+            .slice(0, segIndex)
+            .filter((t): t is string => Boolean(t))
+            .join(" ")
+            .slice(-200)
+        : undefined;
     return transcribeAudio({
       apiKey: optsRef.current.apiKey(),
       provider: optsRef.current.provider?.(),
       model: optsRef.current.model(),
       language: optsRef.current.language() || undefined,
+      prompt: prevText || undefined,
       filename: `voice.${extensionFor(seg.mime)}`,
       data: new Uint8Array(await blob.arrayBuffer()),
     });
@@ -184,7 +193,7 @@ export function useVoice(opts: VoiceOptions): Voice {
       const seg = segsRef.current[i];
       if (!seg || seg.chunks.length === 0) return;
       try {
-        const text = await upload(seg);
+        const text = await upload(seg, i);
         finalsRef.current[i] = text.trim();
         failedRef.current.delete(i);
         publish();
@@ -205,7 +214,7 @@ export function useVoice(opts: VoiceOptions): Voice {
     if (!seg || seg.chunks.length === 0) return;
     partialBusyRef.current = true;
     try {
-      const text = await upload({ chunks: [...seg.chunks], mime: seg.mime });
+      const text = await upload({ chunks: [...seg.chunks], mime: seg.mime }, i);
 
       if (
         currentSegRef.current === i &&
@@ -295,7 +304,7 @@ export function useVoice(opts: VoiceOptions): Voice {
     }
     if (!optsRef.current.apiKey().trim()) {
       optsRef.current.onNotice(
-        tr("Voice needs an OpenAI key — add one in Settings › Providers.")
+        tr("Voice needs an OpenAI or OpenRouter key — add one in Settings › Providers.")
       );
       return false;
     }

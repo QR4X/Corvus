@@ -10,10 +10,13 @@ const OPENROUTER_TRANSCRIBE_ENDPOINT =
 export const TRANSCRIBE_MAX_BYTES = 25 * 1024 * 1024;
 
 export const OPENROUTER_STT_MODELS = [
-  "openai/gpt-4o-mini-transcribe",
-  "openai/gpt-4o-transcribe",
   "openai/whisper-large-v3-turbo",
-  "openai/whisper-large-v3",
+  "mistralai/voxtral-mini-transcribe-3-0",
+  "openai/gpt-4o-mini-transcribe",
+  "deepgram/nova-3",
+  "elevenlabs/scribe-v2",
+  "openai/gpt-4o-transcribe",
+  "google/gemini-3.5-transcribe",
 ] as const;
 
 type MultipartField =
@@ -81,6 +84,34 @@ export function audioMimeFor(path: string): string {
   }
 }
 
+export function audioFormatFor(path: string): string {
+  const ext = (path.split(".").pop() ?? "").toLowerCase();
+  switch (ext) {
+    case "mp3":
+      return "mp3";
+    case "m4a":
+    case "mp4":
+      return "m4a";
+    case "ogg":
+      return "ogg";
+    case "wav":
+      return "wav";
+    case "flac":
+      return "flac";
+    default:
+      return "webm";
+  }
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
 interface TranscribeOptions {
   apiKey: string;
 
@@ -94,6 +125,8 @@ interface TranscribeOptions {
   filename: string;
 
   language?: string;
+
+  prompt?: string;
 }
 
 interface TranscribeCredentialSettings {
@@ -158,25 +191,41 @@ export async function transcribeAudio(
       : `openai/${opts.model}`
     : opts.model.replace(/^openai\//, "");
 
-  const fields: MultipartField[] = [
-    { name: "model", value: model },
-    {
-      name: "file",
-      filename: opts.filename,
-      contentType: audioMimeFor(opts.filename),
-      data: opts.data,
-    },
-  ];
-  if (opts.language) fields.push({ name: "language", value: opts.language });
-
-  const { body, contentType } = buildMultipartBody(fields);
-
   const headers: Record<string, string> = {
     Authorization: `Bearer ${opts.apiKey.trim()}`,
   };
+  let contentType: string;
+  let body: string | ArrayBuffer;
+
   if (isRouter) {
     headers["HTTP-Referer"] = "https://github.com/QR4X/Corvus";
     headers["X-Title"] = "Corvus";
+    contentType = "application/json";
+    const payload: Record<string, unknown> = {
+      model,
+      input_audio: {
+        data: bytesToBase64(opts.data),
+        format: audioFormatFor(opts.filename),
+      },
+    };
+    if (opts.language) payload.language = opts.language;
+    if (opts.prompt?.trim()) payload.prompt = opts.prompt.trim();
+    body = JSON.stringify(payload);
+  } else {
+    const fields: MultipartField[] = [
+      { name: "model", value: model },
+      {
+        name: "file",
+        filename: opts.filename,
+        contentType: audioMimeFor(opts.filename),
+        data: opts.data,
+      },
+    ];
+    if (opts.language) fields.push({ name: "language", value: opts.language });
+    if (opts.prompt?.trim()) fields.push({ name: "prompt", value: opts.prompt.trim() });
+    const multipart = buildMultipartBody(fields);
+    contentType = multipart.contentType;
+    body = multipart.body;
   }
 
   let res;

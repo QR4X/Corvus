@@ -175,7 +175,7 @@ describe("transcribeAudio error contract", () => {
     await expect(transcribeAudio(base)).rejects.toBeInstanceOf(ProviderError);
   });
 
-  it("supports OpenRouter with its endpoint, headers and an openai/ model prefix", async () => {
+  it("supports OpenRouter with JSON input_audio, language, prompt and an openai/ model prefix", async () => {
     let sent: any = null;
     __setRequestUrl(async (opts: any) => {
       sent = opts;
@@ -186,13 +186,22 @@ describe("transcribeAudio error contract", () => {
       ...base,
       apiKey: "sk-or-v1-abc123xyz",
       model: "whisper-1",
+      filename: "voice.mp4",
+      language: "de",
+      prompt: "vorheriger Kontext",
     });
 
     expect(res).toBe("transcript via openrouter");
     expect(sent.url).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
+    expect(sent.contentType).toBe("application/json");
     expect(sent.headers["HTTP-Referer"]).toBe("https://github.com/QR4X/Corvus");
     expect(sent.headers["X-Title"]).toBe("Corvus");
-    expect(dec.decode(sent.body)).toContain("openai/whisper-1");
+    const body = JSON.parse(sent.body);
+    expect(body.model).toBe("openai/whisper-1");
+    expect(body.input_audio.format).toBe("m4a");
+    expect(body.input_audio.data).toBe(Buffer.from("audio").toString("base64"));
+    expect(body.language).toBe("de");
+    expect(body.prompt).toBe("vorheriger Kontext");
   });
 
   it("OpenRouter keeps models that already have a slash prefix", async () => {
@@ -206,11 +215,11 @@ describe("transcribeAudio error contract", () => {
       ...base,
       provider: "openrouter",
       apiKey: "sk-custom-key",
-      model: "openai/whisper-large-v3",
+      model: "mistralai/voxtral-mini-transcribe-3-0",
     });
 
     expect(sent.url).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
-    expect(dec.decode(sent.body)).toContain("openai/whisper-large-v3");
+    expect(JSON.parse(sent.body).model).toBe("mistralai/voxtral-mini-transcribe-3-0");
   });
 
   it("records request and token usage after a successful transcription", async () => {

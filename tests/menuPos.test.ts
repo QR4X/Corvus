@@ -140,4 +140,26 @@ describe("pickSide", () => {
     expect(r.direction).toBe("up");
     expect(r.maxHeight).toBe(788);
   });
+
+  it("respects topInset and cap so mobile pickers never overlap the status bar", () => {
+    const r = pickSide({
+      anchor: { top: 620, bottom: 664 },
+      viewportHeight: 844,
+      popoverHeight: 1200,
+      topInset: 115,
+      bottomInset: 44,
+      cap: 360,
+    });
+    expect(r).toEqual({ direction: "up", maxHeight: 360 });
+
+    const tight = pickSide({
+      anchor: { top: 300, bottom: 344 },
+      viewportHeight: 844,
+      popoverHeight: 1200,
+      topInset: 115,
+      bottomInset: 44,
+      cap: 360,
+    });
+    expect(tight).toEqual({ direction: "down", maxHeight: 360 });
+  });
 });

@@ -22,6 +22,7 @@ import { PERMISSION_ICONS, PERMISSION_LABELS } from "../../agent/permissions";
 import type { PermissionLevel } from "../../agent/types";
 import { ELEVEN_MODELS } from "../../providers/elevenlabs";
 import { prettyModelName } from "../../providers/modelDescriptions";
+import { modelLogo } from "../../providers/modelLogo";
 import { OPENROUTER_STT_MODELS } from "../../providers/transcribe";
 import { FREE_TOKENS_AS_OF } from "../../usage/freeTokens";
 import { OPENAI_TTS_MODELS, OPENAI_VOICES, STT_MODELS } from "../readAloud";
@@ -591,13 +592,16 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
       "voiceModel",
       () => {
         if (effectiveVoiceProvider() === "openrouter") {
-          const discovered = s().discoveredTranscriptions?.openrouter ?? [];
-          const list = [...new Set([...OPENROUTER_STT_MODELS, ...discovered])];
-          if (s().voiceModel && !list.includes(s().voiceModel)) list.push(s().voiceModel);
+          const curated: string[] = [...OPENROUTER_STT_MODELS];
+          const discovered = (s().discoveredTranscriptions?.openrouter ?? [])
+            .filter((m) => !curated.includes(m))
+            .sort((a, b) => prettyModelName(a).localeCompare(prettyModelName(b)));
+          const list = [...curated, ...discovered];
+          if (s().voiceModel && !list.includes(s().voiceModel)) list.unshift(s().voiceModel);
           return list.map((m) => ({
             value: m,
             label: prettyModelName(m),
-            icon: STT_ICONS[m.replace(/^openai\//, "")] ?? "ear",
+            icon: modelLogo(m) || STT_ICONS[m.replace(/^openai\//, "")] || "ear",
           }));
         }
         return STT_MODELS.map((m) => ({
