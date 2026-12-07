@@ -6237,6 +6237,20 @@ body.is-mobile.corvus-keyboard-open .corvus-root .corvus-sheet-actions {
   font-size: var(--font-ui-small);
 }
 
+.corvus-pop-layer .corvus-pop-group {
+  padding: var(--size-4-2) var(--size-4-4) var(--size-4-1);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  color: var(--text-faint);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  border-top: 1px solid var(--corvus-hairline);
+}
+
+.corvus-pop-layer .corvus-pop-group:first-child {
+  border-top: 0;
+}
+
 .corvus-pop-layer .corvus-pop.is-pick .corvus-pop-ico {
   width: 22px;
   height: 22px;

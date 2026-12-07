@@ -4,6 +4,7 @@ import { tr } from "../i18n/tr";
 
 export interface MenuAction {
   label: string;
+  group?: string;
   icon?: string;
 
   glyph?: string;
@@ -202,7 +203,16 @@ export function openActions(
       const backItem = item(popover, { label: tr("Back"), icon: "chevron-left" }, back);
       backItem.classList.add("is-back");
     }
+    let lastGroup = "";
     for (const a of items) {
+      if (a.group && a.group !== lastGroup) {
+        lastGroup = a.group;
+        popover.createDiv({
+          cls: "corvus-pop-group",
+          text: a.group,
+          attr: { role: "presentation" },
+        });
+      }
       item(popover, a, () => {
         if (a.children) {
           render(a.children, () => render(items, back));

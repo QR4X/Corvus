@@ -24,6 +24,7 @@ import { ELEVEN_MODELS } from "../../providers/elevenlabs";
 import { prettyModelName } from "../../providers/modelDescriptions";
 import { modelLogo } from "../../providers/modelLogo";
 import { OPENROUTER_STT_MODELS } from "../../providers/transcribe";
+import { looseByVendor } from "../modelCatalog";
 import { FREE_TOKENS_AS_OF } from "../../usage/freeTokens";
 import { OPENAI_TTS_MODELS, OPENAI_VOICES, STT_MODELS } from "../readAloud";
 import type { BoolKey, TextKey } from "./values";
@@ -93,6 +94,7 @@ export const SPEECH_LANGS: [string, string][] = [
 export interface PickItem {
   value: string;
   label: string;
+  group?: string;
   icon?: string;
 
   glyph?: string;
@@ -592,17 +594,24 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
       "voiceModel",
       () => {
         if (effectiveVoiceProvider() === "openrouter") {
-          const curated: string[] = [...OPENROUTER_STT_MODELS];
-          const discovered = (s().discoveredTranscriptions?.openrouter ?? [])
-            .filter((m) => !curated.includes(m))
-            .sort((a, b) => prettyModelName(a).localeCompare(prettyModelName(b)));
-          const list = [...curated, ...discovered];
-          if (s().voiceModel && !list.includes(s().voiceModel)) list.unshift(s().voiceModel);
-          return list.map((m) => ({
-            value: m,
-            label: prettyModelName(m),
-            icon: modelLogo(m) || STT_ICONS[m.replace(/^openai\//, "")] || "ear",
-          }));
+          const all = [
+            ...new Set([
+              ...OPENROUTER_STT_MODELS,
+              ...(s().discoveredTranscriptions?.openrouter ?? []),
+              ...(s().voiceModel ? [s().voiceModel] : []),
+            ]),
+          ];
+          return looseByVendor(all).flatMap((g) =>
+            g.models
+              .slice()
+              .sort((a, b) => prettyModelName(a).localeCompare(prettyModelName(b)))
+              .map((m) => ({
+                value: m,
+                label: prettyModelName(m),
+                group: g.vendor.name,
+                icon: modelLogo(m) || STT_ICONS[m.replace(/^openai\//, "")] || "ear",
+              }))
+          );
         }
         return STT_MODELS.map((m) => ({
           value: m,

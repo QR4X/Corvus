@@ -185,15 +185,15 @@ describe("search", () => {
     }
   });
 
-  it("lists OpenRouter curated and discovered transcription models when OpenRouter listens", () => {
-    const picked: Record<string, () => Array<{ value: string }>> = {};
+  it("lists OpenRouter curated and discovered transcription models grouped by vendor when OpenRouter listens", () => {
+    const picked: Record<string, () => Array<{ value: string; group?: string }>> = {};
     const ui: SettingsUi = {
       ...fakeUi({
         creds: ["openai", "openrouter"],
         settings: {
           voiceProvider: "openrouter",
           voiceModel: "openai/gpt-4o-mini-transcribe",
-          discoveredTranscriptions: { openrouter: ["deepgram/nova-3"] },
+          discoveredTranscriptions: { openrouter: ["deepgram/nova-3", "mistralai/voxtral-mini-transcribe-3-0"] },
         },
       }),
       pick: (key, items) => {
@@ -202,9 +202,13 @@ describe("search", () => {
       },
     };
     buildSettingsTree(ui);
-    const values = picked.voiceModel().map((i) => i.value);
+    const items = picked.voiceModel();
+    const values = items.map((i) => i.value);
     expect(values).toContain("openai/whisper-large-v3-turbo");
     expect(values).toContain("deepgram/nova-3");
+    const groups = [...new Set(items.map((i) => i.group))];
+    expect(groups.indexOf("OpenAI")).toBeLessThan(groups.indexOf("Mistral"));
+    expect(groups.indexOf("Mistral")).toBeLessThan(groups.indexOf("Deepgram"));
   });
 
   it('finds the voice toggles for "voice" even when everything is off', () => {
