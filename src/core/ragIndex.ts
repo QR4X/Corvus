@@ -2,6 +2,7 @@ import { Notice, Platform, type App, type TAbstractFile } from "obsidian";
 import type { CorvusSettings } from "../settings";
 import { VectorIndex, loadIndex, RAG_SHARD_SIZE } from "../rag/vectorIndex";
 import { indexVault, type IndexerOptions } from "../rag/indexer";
+import { isEmbeddingProvider } from "../rag/types";
 import { tr } from "../i18n/tr";
 
 const AUTO_REINDEX_DELAY_MS = 4000;
@@ -30,6 +31,9 @@ export class RagIndex {
       app: this.host.app,
       creds: s,
       model: s.ragEmbeddingModel,
+      provider: isEmbeddingProvider(s.ragEmbeddingProvider)
+        ? s.ragEmbeddingProvider
+        : undefined,
       profile: s.ragQuantProfile,
       indexPath: s.ragIndexPath,
       excludePaths: [s.ragIndexPath, s.chatsPath],

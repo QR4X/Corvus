@@ -215,10 +215,24 @@ export function inferEmbeddingSpec(
   };
 }
 
-export function getEmbeddingSpec(model: string): EmbeddingModelSpec {
+export function isEmbeddingProvider(id: string): id is EmbeddingProvider {
   return (
-    getAllEmbeddingModels().find((m) => m.model === model) ?? EMBEDDING_MODELS[0]
+    id === "openai" ||
+    id === "openrouter" ||
+    id === "gemini" ||
+    id === "nim" ||
+    id === "ollama"
   );
+}
+
+export function getEmbeddingSpec(
+  model: string,
+  providerHint?: EmbeddingProvider
+): EmbeddingModelSpec {
+  const found = getAllEmbeddingModels().find((m) => m.model === model);
+  if (found) return found;
+  if (providerHint && model) return inferEmbeddingSpec(providerHint, model);
+  return EMBEDDING_MODELS[0];
 }
 
 const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"] as const;

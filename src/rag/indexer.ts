@@ -14,8 +14,10 @@ import {
   getEmbeddingSpec,
   imageMimeFromPath,
   isImagePath,
+  type EmbeddingProvider,
   type VectorEntry,
 } from "./types";
+import { ProviderError } from "../providers/base";
 import { asText } from "../core/text";
 
 interface IndexProgress {
@@ -42,6 +44,7 @@ export interface IndexerOptions {
 
   creds: Credentials;
   model: string;
+  provider?: EmbeddingProvider;
 
   profile: string;
   indexPath: string;
@@ -113,21 +116,36 @@ export async function indexVault(
     app,
     creds,
     model,
+    provider,
     profile,
     indexPath,
     excludePaths,
     onProgress,
     signal,
   } = opts;
-  const spec = getEmbeddingSpec(model);
+  const spec = getEmbeddingSpec(model, provider);
   const prof = getQuantProfile(profile);
 
   let effectiveDim =
     prof.targetDim > 0 && spec.supportsDimensions ? prof.targetDim : spec.dim;
 
   if (spec.local) {
-    const [probe] = await embedItems([{ kind: "text", text: "dimension probe" }], creds, model);
+    const [probe] = await embedItems(
+      [{ kind: "text", text: "dimension probe" }],
+      creds,
+      model,
+      undefined,
+      spec.provider
+    );
     if (probe && probe.length > 0) effectiveDim = probe.length;
+  } else if (
+    prev &&
+    prev.model === model &&
+    spec.discovered &&
+    !spec.supportsDimensions &&
+    prev.dim > 0
+  ) {
+    effectiveDim = prev.dim;
   }
   const embedDims = spec.supportsDimensions ? effectiveDim : undefined;
 
@@ -181,8 +199,6 @@ export async function indexVault(
   const filesTotal = includedFiles.length;
   const stillPresent = new Set(includedFiles.map((f) => f.path));
 
-  index.pruneToPaths(stillPresent);
-
   type PendingFile =
     | { kind: "text"; file: TFile; content: string; hash: string }
     | { kind: "image"; file: TFile; dataUrl: string; hash: string };
@@ -231,6 +247,7 @@ export async function indexVault(
   }
 
   if (toEmbed.length === 0) {
+    index.pruneToPaths(stillPresent);
     index.lastIndexedAt = new Date().toISOString();
     await saveIndex(app, indexPath, index, { shardSize: opts.shardSize });
     onProgress?.({
@@ -277,7 +294,16 @@ export async function indexVault(
             kind: "text",
             text: t,
           }));
-          const embeddings = await embedItems(inputs, creds, model, embedDims);
+          const embeddings = await embedItems(
+            inputs,
+            creds,
+            model,
+            embedDims,
+            spec.provider
+          );
+          if (startFresh && embeddings[0]?.length > 0 && index.dim !== embeddings[0].length) {
+            index.dim = embeddings[0].length;
+          }
           for (let j = 0; j < slice.length; j++) {
             fileEntries.push({
               path: item.file.path,
@@ -297,8 +323,12 @@ export async function indexVault(
           [{ kind: "image", dataUrl: item.dataUrl }],
           creds,
           model,
-          embedDims
+          embedDims,
+          spec.provider
         );
+        if (startFresh && embeddings[0]?.length > 0 && index.dim !== embeddings[0].length) {
+          index.dim = embeddings[0].length;
+        }
         fileEntries.push({
           path: item.file.path,
           hash: item.hash,
@@ -345,10 +375,23 @@ export async function indexVault(
       failedFiles.push({ path: item.file.path, error: msg });
 
       if (err instanceof DOMException && err.name === "AbortError") throw err;
+      if (
+        err instanceof ProviderError &&
+        (err.code === "no-key" || err.code === "invalid-key")
+      ) {
+        throw err;
+      }
 
     }
   }
 
+  if (filesEmbedded === 0 && failedFiles.length > 0) {
+    throw new Error(
+      `All ${failedFiles.length} files failed to embed. First error: ${failedFiles[0].error}`
+    );
+  }
+
+  index.pruneToPaths(stillPresent);
   index.lastIndexedAt = new Date().toISOString();
   await saveIndex(app, indexPath, index, { shardSize: opts.shardSize });
 

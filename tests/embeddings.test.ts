@@ -76,4 +76,11 @@ describe("discovered model registry", () => {
       "text-embedding-3-small"
     );
   });
+
+  it("getEmbeddingSpec uses providerHint to infer unknown models instead of falling back to OpenAI", () => {
+    const spec = getEmbeddingSpec("baai/bge-m3", "openrouter");
+    expect(spec.provider).toBe("openrouter");
+    expect(spec.model).toBe("baai/bge-m3");
+    expect(spec.discovered).toBe(true);
+  });
 });
