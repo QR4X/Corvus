@@ -1180,6 +1180,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
         open={sheet === "model"}
         onClose={closeSheet}
         onBack={modelView === "root" ? undefined : () => setModelView("root")}
+        startFull
       >
         {modelView === "root" && (
           <SheetSeg
@@ -1280,6 +1281,41 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
               </SheetGroup>
             )}
             {}
+            <div className="corvus-effort-inline">
+              <div className="corvus-effort-inline-head">
+                <Icon name="timer" size={14} />
+                <span className="corvus-field-label">{tr("Effort")}</span>
+                <span className="corvus-effort-inline-desc">
+                  {describeEffort(effort, plugin.settings.effortConfigs)}
+                </span>
+              </div>
+              <div
+                className="corvus-effort-pills"
+                role="radiogroup"
+                aria-label={tr("Effort")}
+              >
+                {EFFORT_LEVELS.map((l) => {
+                  const active = l === cfg.effort;
+                  return (
+                    <button
+                      key={l}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={
+                        active
+                          ? "corvus-mode-chip is-active"
+                          : "corvus-mode-chip"
+                      }
+                      onClick={() => session.setEffort(l)}
+                    >
+                      <span>{tr(EFFORT_LABELS[l])}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <SheetGroup>
               {}
               {rest.length > 0 && (
@@ -1290,12 +1326,6 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
                   onClick={() => setModelView("list")}
                 />
               )}
-              <SheetNavRow
-                icon="timer"
-                title={tr("Effort")}
-                note={tr(EFFORT_LABELS[effort] ?? cfg.effort)}
-                onClick={() => setModelView("effort")}
-              />
               {}
               <SheetToggleRow
                 icon="library"

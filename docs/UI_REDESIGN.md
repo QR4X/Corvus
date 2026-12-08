@@ -107,9 +107,10 @@ A follow-up simplification and craft pass focused on removing visual chrome, ali
   - In the `All` tab, skill cards render concentric colored borders matching their assigned modes (`Chat`, `Vault`, `Agent`), synchronized with the colored mode filter tabs above.
   - Added a Skill Detail View with full prompt preview, 1-click mode reassignment chips, and a grid/compact-list toggle for larger skill libraries.
 
-### Mobile & Sheet Polish (`0.9.37-beta.20` to `0.9.37-beta.21`)
+### Mobile & Sheet Polish (`0.9.37-beta.20` to `0.9.37-beta.22`)
 - **iOS horizontal overflow lock (`styles/main.css`):** Added `overflow-x: hidden; max-width: 100%;` across root/chat/sheet containers, `touch-action: pan-y; overscroll-behavior-x: none;` under `body.is-mobile`, and `min-width: 0` wrapping on usage footers and heatmaps.
-- **Action & model sheet layout (`styles/main.css`):** Prevented vertical flex compression on `.corvus-sheet-body > *` (`flex-shrink: 0`), replaced oversized `38px` circular badges with clean `24px` icons, calmed active row colors, and aligned `.corvus-sheet-seg` corners to `4px`.
+- **Action & model sheet layout (`styles/main.css`, `src/ui/ChatView.tsx`):** Prevented vertical flex compression on `.corvus-sheet-body > *` (`flex-shrink: 0`), replaced oversized `38px` circular badges with clean `24px` icons, calmed active row colors, aligned `.corvus-sheet-seg` corners to `4px`, opened the Model sheet at full height (`startFull`), and moved Effort selection inline as 1-tap chips.
+- **Purposeful motion (`styles/main.css`):** Added asymmetric sheet/drawer physics (`240ms` ease-out open, `160ms` close), tactile button press scale (`0.97`), mode-dot pulse, smooth skill-ring transitions, subtle message/detail settle-in (`6px`), and a complete `prefers-reduced-motion` path.
 - **Local preview ergonomics (`scripts/preview/preview.mjs`, `scripts/preview/entry.tsx`):** Added `/usr/lib/obsidian/obsidian.asar` discovery for Arch/Linux and defaulted `http://127.0.0.1:8777/` to open on the Distill Dashboard.
 
 
