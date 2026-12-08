@@ -13,7 +13,13 @@
 
 <p align="center"><b>Chat, ask your vault, and let an agent edit your notes, on your phone as well as your desktop.</b><br>Six providers, your own API keys, every conversation saved as Markdown.</p>
 
-<p align="center"><img src="assets/demo/hero.gif" width="900" alt="A real recording on the Obsidian mobile layout: a question about the vault, then an answer that cites the notes it came from"></p>
+<p align="center">
+  <a href="assets/demo/launch-video.mp4">
+    <img src="assets/demo/launch-video-poster.jpg" width="900" alt="Corvus launch video: AI inside Obsidian, on phone and desktop">
+  </a>
+  <br>
+  <sub><a href="assets/demo/launch-video.mp4">Watch the 30s launch video</a></sub>
+</p>
 
 <p align="center"><a href="https://github.com/QR4X/Corvus">Repository</a> · <a href="#install">Install</a> · <a href="#quick-start">Quick start</a> · <a href="#privacy-and-data">Privacy</a> · <a href="#faq">FAQ</a> · <a href="https://github.com/QR4X/Corvus/discussions">Discussions</a></p>
 
@@ -38,7 +44,6 @@
 <summary>More screenshots</summary>
 <p align="center">
   <img src="assets/screenshots/usage.jpg" width="260" alt="Usage dashboard with tokens by model">
-  <img src="assets/screenshots/home.jpg" width="260" alt="Home: recent chats and the three modes">
 </p>
 </details>
 
