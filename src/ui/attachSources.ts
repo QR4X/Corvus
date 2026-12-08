@@ -103,18 +103,18 @@ export function noteKind(path: string): "link" | "pasted" | "vault" {
 
 export function attachmentThumb(
   a: MessageAttachment
-): { kind: "image"; url: string } | { kind: "emoji"; char: string } {
+): { kind: "image"; url: string } | { kind: "icon"; name: string } {
   if (a.type === "image") {
     return a.dataUrl
       ? { kind: "image", url: a.dataUrl }
-      : { kind: "emoji", char: "🖼️" };
+      : { kind: "icon", name: "image" };
   }
-  if (a.type === "pdf") return { kind: "emoji", char: "📕" };
-  if (a.type === "audio") return { kind: "emoji", char: "🎙️" };
+  if (a.type === "pdf") return { kind: "icon", name: "file-text" };
+  if (a.type === "audio") return { kind: "icon", name: "mic" };
   const origin = noteKind(a.path);
-  if (origin === "link") return { kind: "emoji", char: "🔗" };
-  if (origin === "pasted") return { kind: "emoji", char: "📋" };
-  return { kind: "emoji", char: "📄" };
+  if (origin === "link") return { kind: "icon", name: "link" };
+  if (origin === "pasted") return { kind: "icon", name: "clipboard" };
+  return { kind: "icon", name: "file" };
 }
 
 export function attachmentLabel(a: MessageAttachment): string {

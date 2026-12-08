@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useState } from "react";
 import type CorvusPlugin from "../main";
 import { isChatMode, type ChatSession } from "../core/session";
 import { SEGMENT_ALL, startupMode } from "./modules";
-import type { Skill } from "../skills/skills";
+import { skillModes, type Skill } from "../skills/skills";
 import { ChatView } from "./ChatView";
 import { Dashboard } from "./Dashboard";
 import { History } from "./History";
@@ -142,8 +142,10 @@ export function App({
   }, []);
 
   const applySkill = (skill: Skill) => {
-
-    if (isChatMode(skill.mode)) session.setMode(skill.mode);
+    const allowed = skillModes(skill);
+    if (allowed.length > 0 && !allowed.includes(session.config.mode)) {
+      session.setMode(allowed[0]);
+    }
     setInject({ text: skill.body, nonce: Date.now() });
     setView("chat");
   };
@@ -178,6 +180,8 @@ export function App({
             setUsageFilter(EMPTY_FILTER);
             setView("usage");
           }}
+          onOpenProjects={() => setPanel("projects")}
+          onOpenSkills={() => setPanel("skills")}
           onOpenMenu={() => setMenuOpen(true)}
 
           onNewChat={(m) => {
@@ -186,6 +190,13 @@ export function App({
             setInject({ text: "", nonce: Date.now() });
             setBackTo("home");
             setView("chat");
+          }}
+          onStartChat={(m, prompt) => {
+            session.newChat(m);
+            setModuleId(m);
+            setBackTo("home");
+            setView("chat");
+            void session.send(prompt);
           }}
           onOpenChat={() => {
             setBackTo("home");

@@ -86,3 +86,24 @@ Key requirements addressed:
 - `0.9.37-beta.10`: Final context action sheet unification and visual polish.
 
 All releases are tagged and published with automated build assets (`main.js`, `manifest.json`, `styles.css`) ready for installation via Obsidian BRAT.
+
+---
+
+## 5. Distill UI Overhaul, Folder Projects & Multi-Mode Skills
+
+A follow-up simplification and craft pass focused on removing visual chrome, aligning strictly with Obsidian theme tokens, maximizing usable sidebar space, and improving Projects and Skills workflows.
+
+### Visual System & Obsidian Theme Alignment (`styles/main.css`)
+- **Obsidian-native accent & fonts:** Replaced hardcoded accent colors with `var(--interactive-accent)`, `var(--interactive-accent-hover)`, and `var(--text-on-accent)`. Removed the `--font-ui-*` overrides that scaled UI chrome from `--font-text-size`, so Corvus matches Obsidian's native interface typography and font size 1:1.
+- **Zero-Chrome Distill geometry:** Replaced card boxes, chat bubbles, squircle masks, and pill submit buttons with flush `1px` hairlines (`--corvus-hairline`), crisp `4px` radii (`--corvus-r-sm`), and full-width editorial prompt headers.
+- **No emojis in UI:** Replaced attachment emojis (`src/ui/attachSources.ts`) and pictographs (`ProjectSheet.tsx`, `settings/tree.ts`) with Lucide icons and plain labels. Removed the `"Write it for me"` sparkle button from form inputs (`AssistantPanel.tsx`, `SheetForm.tsx`).
+- **Responsive adaptation:** Added container queries (`@container corvus`) for narrow sidebars (`<= 360px` / `<= 320px`) and wide desktop tabs (`>= 720px`, capped at `760px` measure), plus `44px` minimum touch targets, `safe-area-inset-bottom`, and `@media (hover: none)` guards on mobile.
+
+### Functional Improvements
+- **Dashboard direct launchpad (`src/ui/Dashboard.tsx`, `src/ui/App.tsx`):** Replaced the separate greeting and `"New conversation"` button with an inline mode-aware composer directly on the Dashboard, plus direct desktop topbar links (`Projects`, `Skills`, `Usage`).
+- **Create project from existing folder (`src/ui/notePicker.ts`, `src/ui/ProjectSheet.tsx`):** Added `vaultFolders(app)` so users can pick any existing vault folder on the Name or Notes step to prefill the project name and attach all nested markdown notes.
+- **Multi-mode Skills & Detail View (`src/skills/skillFile.ts`, `src/skills/skills.ts`, `src/ui/SkillSheet.tsx`, `src/ui/SkillsView.tsx`, `src/ui/Segmented.tsx`):**
+  - Skills support single mode (`mode: "chat"`), multiple modes (`modes: ["chat", "vault-qa"]`), or `Any mode` (no restriction).
+  - In the `All` tab, skill cards render concentric colored borders matching their assigned modes (`Chat`, `Vault`, `Agent`), synchronized with the colored mode filter tabs above.
+  - Added a Skill Detail View with full prompt preview, 1-click mode reassignment chips, and a grid/compact-list toggle for larger skill libraries.
+

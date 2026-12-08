@@ -6,14 +6,6 @@ import { Icon } from "./Icon";
 import { openPluginSettings } from "./modals";
 import { tr } from "../i18n/tr";
 
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 5) return tr("Still up");
-  if (h < 12) return tr("Good morning");
-  if (h < 18) return tr("Good afternoon");
-  return tr("Good evening");
-}
-
 export function StarterScreen({
   plugin,
   session,
@@ -30,10 +22,7 @@ export function StarterScreen({
   return (
     <div className="corvus-starter">
       <div className="corvus-starter-hero">
-        <div className={`corvus-starter-mark-wrap is-${cfg.mode}`}>
-          <Icon name={mode.icon} size={28} className="corvus-starter-mark" />
-        </div>
-        <h2 className="corvus-starter-title">{greeting()}.</h2>
+        <h2 className="corvus-starter-title">{tr(mode.label)}</h2>
         <p className="corvus-starter-sub">{tr(mode.tagline)}</p>
       </div>
 

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Platform } from "obsidian";
 import type CorvusPlugin from "../main";
 import type { ChatSession } from "../core/session";
@@ -6,22 +7,18 @@ import { useChatStore } from "../store/chat";
 import { ChatList } from "./ChatList";
 import { useChatSummaries, useUnreadChats } from "./chatHooks";
 import { Icon } from "./Icon";
-import { Segmented } from "./Segmented";
 import { UsageCard } from "./UsageCard";
 import { alertCount } from "./chatAlert";
-import { MODULES, chatsOfModule, defaultSegment } from "./modules";
+import {
+  MODULES,
+  chatsOfModule,
+  defaultSegment,
+  modulePlaceholder,
+} from "./modules";
 import type { ChatSummary } from "../core/chatPersistence";
 import { tr } from "../i18n/tr";
 
 const RECENT_COUNT = 6;
-
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 5) return tr("Still up");
-  if (h < 12) return tr("Good morning");
-  if (h < 18) return tr("Good afternoon");
-  return tr("Good evening");
-}
 
 export function Dashboard({
   plugin,
@@ -30,9 +27,12 @@ export function Dashboard({
   onTab,
   onOpenMenu,
   onNewChat,
+  onStartChat,
   onOpenChat,
   onOpenHistory,
   onOpenUsage,
+  onOpenProjects,
+  onOpenSkills,
 }: {
   plugin: CorvusPlugin;
   session: ChatSession;
@@ -40,10 +40,15 @@ export function Dashboard({
   onTab: (id: string) => void;
   onOpenMenu: () => void;
   onNewChat: (mode: ChatMode) => void;
+  onStartChat?: (mode: ChatMode, prompt: string) => void;
   onOpenChat: (chat: ChatSummary) => void;
   onOpenHistory: () => void;
   onOpenUsage: () => void;
+  onOpenProjects?: () => void;
+  onOpenSkills?: () => void;
 }) {
+  const [draft, setDraft] = useState("");
+
   const toggleFullscreen = async () => {
     plugin.settings.mobileFullscreen = !plugin.settings.mobileFullscreen;
     await plugin.saveSettings();
@@ -58,6 +63,16 @@ export function Dashboard({
     : defaultSegment(chats, plugin.settings.defaultMode);
   const visible = chatsOfModule(chats, activeMode);
 
+  const launch = () => {
+    const text = draft.trim();
+    if (text && onStartChat) {
+      setDraft("");
+      onStartChat(activeMode, text);
+      return;
+    }
+    onNewChat(activeMode);
+  };
+
   return (
     <div className="corvus-chat corvus-dash-view">
       <header className="corvus-topbar is-bare">
@@ -70,7 +85,35 @@ export function Dashboard({
           <Icon name="menu" />
         </button>
 
-        <span className="corvus-brand corvus-topbar-brand">CORVUS</span>
+        <span className="corvus-brand corvus-topbar-brand">Corvus</span>
+
+        <nav className="corvus-topbar-nav" aria-label={tr("Corvus menu")}>
+          {onOpenProjects && (
+            <button
+              type="button"
+              className="corvus-topbar-link"
+              onClick={onOpenProjects}
+            >
+              {tr("Projects")}
+            </button>
+          )}
+          {onOpenSkills && (
+            <button
+              type="button"
+              className="corvus-topbar-link"
+              onClick={onOpenSkills}
+            >
+              {tr("Skills")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="corvus-topbar-link"
+            onClick={onOpenUsage}
+          >
+            {tr("Usage")}
+          </button>
+        </nav>
 
         <div className="corvus-topbar-end">
           {Platform.isMobile && (
@@ -104,22 +147,67 @@ export function Dashboard({
       </header>
 
       <div className="corvus-messages corvus-home corvus-dash">
-        <div className="corvus-dash-hero">
-          <div className="corvus-dash-hero-text">
-            <h1 className="corvus-dash-greeting">{greeting()}.</h1>
-            <p className="corvus-dash-sub">
-              {tr("Start a conversation or pick up where you left off.")}
-            </p>
+        <section className="corvus-dash-launch">
+          <div className="corvus-dash-launch-head">
+            <div
+              className="corvus-dash-modes"
+              role="radiogroup"
+              aria-label={tr("Chat mode")}
+            >
+              {CHAT_MODES.map((m) => {
+                const active = activeMode === m;
+                const hasAlert =
+                  alertCount(chats, m, { waitingId, unread }) > 0;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-mode={m}
+                    className={
+                      active ? "corvus-dash-mode is-active" : "corvus-dash-mode"
+                    }
+                    onClick={() => onTab(m)}
+                  >
+                    <span className="corvus-dash-mode-dot" aria-hidden="true" />
+                    <span>{tr(MODULES[m].short)}</span>
+                    {hasAlert && (
+                      <span className="corvus-seg-dot" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <button
-            type="button"
-            className="corvus-dash-new-btn"
-            onClick={() => onNewChat(activeMode)}
-          >
-            <Icon name="plus" size={16} />
-            <span>{tr("New conversation")}</span>
-          </button>
-        </div>
+
+          <textarea
+            className="corvus-dash-input"
+            rows={2}
+            value={draft}
+            placeholder={tr(modulePlaceholder(activeMode))}
+            onChange={(e) => setDraft(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
+                return;
+              if (!Platform.isMobile || e.ctrlKey || e.metaKey) {
+                e.preventDefault();
+                launch();
+              }
+            }}
+          />
+
+          <div className="corvus-dash-launch-foot">
+            <button
+              type="button"
+              className="corvus-dash-start-btn"
+              onClick={launch}
+            >
+              <span>{tr("Start")}</span>
+              <Icon name="arrow-right" size={14} />
+            </button>
+          </div>
+        </section>
 
         <section className="corvus-dash-recents">
           <div className="corvus-home-headrow">
@@ -142,21 +230,6 @@ export function Dashboard({
             )}
           </div>
 
-          <Segmented
-            options={CHAT_MODES.map((m) => ({
-              id: m,
-              label: MODULES[m].short,
-              dot:
-                alertCount(chats, m, {
-                  waitingId,
-                  unread,
-                }) > 0,
-            }))}
-            value={activeMode}
-            label={tr("Chat mode")}
-            onChange={onTab}
-          />
-
           {visible.length > 0 ? (
             <ChatList
               plugin={plugin}
@@ -166,7 +239,6 @@ export function Dashboard({
             />
           ) : (
             <div className="corvus-home-empty">
-              <Icon name={MODULES[activeMode].icon} size={32} />
               <p>{tr(MODULES[activeMode].emptyLine)}</p>
             </div>
           )}

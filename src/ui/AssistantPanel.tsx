@@ -8,7 +8,7 @@ import {
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { openActions } from "./menu";
-import { ThinkingGlyph, ThinkingInline } from "./Thinking";
+import { ThinkingInline } from "./Thinking";
 import { prettyModelName } from "../providers/modelDescriptions";
 import { modelLogo } from "../providers/modelLogo";
 import {
@@ -330,39 +330,8 @@ export function AssistantPanel({
   );
 }
 
-function AssistantSpark({
-  onClick,
-  title: title = tr("Write it for me"),
-  busy,
-}: {
-  onClick: () => void;
-  title?: string;
-
-  busy?: boolean;
-}) {
-  const label = busy ? tr("{title} — writing…", { title }) : title;
-  return (
-    <button
-      type="button"
-      className={busy ? "corvus-assist-spark is-busy" : "corvus-assist-spark"}
-      aria-label={label}
-      title={label}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onClick}
-    >
-      {}
-      {busy ? <ThinkingGlyph /> : <Icon name="sparkles" size={16} />}
-    </button>
-  );
-}
-
 export function WithAssistant({
   children,
-  open,
-  onOpen,
-  panel,
-  busy,
-  title,
 }: {
   children: ReactNode;
   open: boolean;
@@ -373,15 +342,5 @@ export function WithAssistant({
 
   title?: string;
 }) {
-  return (
-    <>
-      <span className="corvus-spark-wrap">
-        {children}
-        {!open && (
-          <AssistantSpark onClick={onOpen} busy={busy} title={title} />
-        )}
-      </span>
-      {open && panel}
-    </>
-  );
+  return <>{children}</>;
 }

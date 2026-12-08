@@ -956,7 +956,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
                       />
                     ) : (
                       <span className="corvus-pill-chip-emoji" aria-hidden="true">
-                        {thumb.char}
+                        <Icon name={thumb.name} size={14} />
                       </span>
                     )}
                     <span className="corvus-pill-chip-label">
@@ -1068,7 +1068,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
                   aria-label={tr("Add to chat")}
                   onClick={() => openSheet("plus")}
                 >
-                  <Icon name="plus" size={22} />
+                  <Icon name="plus" size={16} />
                 </button>
                 {}
                 <input
@@ -1111,7 +1111,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
                     aria-label={tr("Voice mode")}
                     onClick={() => void startVoice()}
                   >
-                    <Icon name="mic" size={20} />
+                    <Icon name="mic" size={16} />
                   </button>
                 )}
 
@@ -1130,7 +1130,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
                         onPointerDown={(e) => e.preventDefault()}
                         onClick={() => void submit()}
                       >
-                        <Icon name="arrow-up" size={20} />
+                        <Icon name="arrow-up" size={16} />
                       </button>
                     )}
                     <button
@@ -1140,7 +1140,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
                       onPointerDown={(e) => e.preventDefault()}
                       onClick={() => session.stop()}
                     >
-                      <Icon name="square" size={18} />
+                      <Icon name="square" size={14} />
                     </button>
                   </>
                 ) : (
@@ -1153,7 +1153,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
                     onPointerDown={(e) => e.preventDefault()}
                     onClick={() => void submit()}
                   >
-                    <Icon name="arrow-up" size={20} />
+                    <Icon name="arrow-up" size={16} />
                   </button>
                 )}
               </div>
@@ -1748,7 +1748,7 @@ const MessageRow = memo(function MessageRow({
                 ) : (
                   <span className="corvus-pill-chip" key={i}>
                     <span className="corvus-pill-chip-emoji" aria-hidden="true">
-                      {thumb.char}
+                      <Icon name={thumb.name} size={14} />
                     </span>
                     <span className="corvus-pill-chip-label">
                       {attachmentLabel(a)}
