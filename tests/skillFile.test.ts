@@ -86,3 +86,13 @@ describe("skillProblem", () => {
     ).toMatch(/already/i);
   });
 });
+
+describe("multi-mode skills", () => {
+  it("serializes multiple modes as a YAML list and single mode as mode", () => {
+    const multi = skillMarkdown(draft({ mode: "", modes: ["chat", "vault-qa"] }));
+    expect(multi).toContain('modes: ["chat", "vault-qa"]');
+    expect(multi).not.toContain('\nmode:');
+    const single = skillMarkdown(draft({ mode: "", modes: ["agent"] }));
+    expect(single).toContain('mode: "agent"');
+  });
+});

@@ -20,7 +20,7 @@ import { AssistantPanel, WithAssistant, useRun } from "./AssistantPanel";
 import { clearRun } from "../assistant/store";
 import type { SuggestedProject } from "../assistant/parse";
 import { useAssistant } from "./useAssistant";
-import { rankNotes, vaultNotes } from "./notePicker";
+import { rankNotes, vaultFolders, vaultNotes } from "./notePicker";
 import { mark, tr } from "../i18n/tr";
 
 export const PROJECT_STEPS = [
@@ -83,8 +83,6 @@ export function ProjectForm({
     askProject,
     askNotes,
     askInstructions,
-    allowVault,
-    seesVault,
     target,
     models,
     freeModels,
@@ -97,8 +95,7 @@ export function ProjectForm({
     onPick: (m: string) => void chooseModel(m),
   };
 
-  const [allowed, setAllowed] = useState(false);
-  const canSeeNotes = seesVault || allowed;
+  const folders = useMemo(() => vaultFolders(plugin.app), [plugin.app]);
 
   useSheetFit(!browsing);
 
@@ -199,34 +196,65 @@ export function ProjectForm({
       </div>
 
       {shows("name") && (
-        <SheetField
-          label={tr("Name")}
-          hint={step ? tr("Or describe it and let ✨ set up the whole project.") : undefined}
-        >
-          {}
-          <WithAssistant
-            open={assisting === "project"}
-            busy={runProject.phase === "running"}
-            onOpen={() => setAssisting("project")}
-            panel={
-              <AssistantPanel
-                target="project"
-                unavailable={unavailable}
-                modelPicker={modelPicker}
-                onClose={() => setAssisting("")}
-                onAsk={(mode, turns) => askProject(mode, turns)}
-              />
-            }
+        <>
+          <SheetField
+            label={tr("Name")}
           >
-            <SheetInput
-              withSpark
-              value={draft.name}
-              placeholder={tr("Thesis, Client X, Apartment…")}
-              autoFocus={focus && (step === undefined || step === "name")}
-              onChange={(name) => set({ name })}
-            />
-          </WithAssistant>
-        </SheetField>
+            {}
+            <WithAssistant
+              open={assisting === "project"}
+              busy={runProject.phase === "running"}
+              onOpen={() => setAssisting("project")}
+              panel={
+                <AssistantPanel
+                  target="project"
+                  unavailable={unavailable}
+                  modelPicker={modelPicker}
+                  onClose={() => setAssisting("")}
+                  onAsk={(mode, turns) => askProject(mode, turns)}
+                />
+              }
+            >
+              <SheetInput
+                withSpark
+                value={draft.name}
+                placeholder={tr("Thesis, Client X, Apartment…")}
+                autoFocus={focus && (step === undefined || step === "name")}
+                onChange={(name) => set({ name })}
+              />
+            </WithAssistant>
+          </SheetField>
+
+          {step === "name" && folders.length > 0 && (
+            <SheetGroup label={tr("Or use an existing folder")}>
+              {folders.slice(0, 8).map((folder) => (
+                <SheetRow
+                  key={folder.path}
+                  dense
+                  icon="folder"
+                  title={folder.name}
+                  note={
+                    folder.notes.length === 1
+                      ? tr("{path} · 1 note", { path: folder.path })
+                      : tr("{path} · {n} notes", {
+                          path: folder.path,
+                          n: folder.notes.length,
+                        })
+                  }
+                  onClick={() => {
+                    set({ name: folder.name });
+                    if (folder.notes.length > 0) {
+                      onExtras({
+                        ...extras,
+                        notes: mergeUnique(extras.notes, folder.notes),
+                      });
+                    }
+                  }}
+                />
+              ))}
+            </SheetGroup>
+          )}
+        </>
       )}
 
       {shows("notes") && (
@@ -269,18 +297,42 @@ export function ProjectForm({
             </WithAssistant>
           </SheetField>
 
-          {}
-          {!canSeeNotes && (
-            <SheetGroup>
-              <SheetRow
-                icon="eye"
-                title={tr("Let ✨ see your note names")}
-                note={tr("Only titles and folders — never what is inside a note.")}
-                onClick={() => {
-                  setAllowed(true);
-                  void allowVault();
-                }}
-              />
+          {noteQuery.trim() === "" && folders.length > 0 && (
+            <SheetGroup label={tr("Add a folder")}>
+              {folders
+                .filter((f) => f.notes.some((p) => !extras.notes.includes(p)))
+                .slice(0, 6)
+                .map((folder) => (
+                  <SheetRow
+                    key={folder.path}
+                    dense
+                    icon="folder"
+                    title={folder.name}
+                    note={
+                      folder.notes.length === 1
+                        ? tr("{path} · 1 note", { path: folder.path })
+                        : tr("{path} · {n} notes", {
+                            path: folder.path,
+                            n: folder.notes.length,
+                          })
+                    }
+                    action={{
+                      icon: "plus",
+                      label: tr("Add {path}", { path: folder.path }),
+                      onClick: () =>
+                        onExtras({
+                          ...extras,
+                          notes: mergeUnique(extras.notes, folder.notes),
+                        }),
+                    }}
+                    onClick={() =>
+                      onExtras({
+                        ...extras,
+                        notes: mergeUnique(extras.notes, folder.notes),
+                      })
+                    }
+                  />
+                ))}
             </SheetGroup>
           )}
 
@@ -333,7 +385,7 @@ export function ProjectForm({
             {noteCount === 0 && (
               <SheetNote>
                 {tr(
-                  "No notes yet. Search above, tap ✨ for the assistant to find them, or skip for now."
+                  "No notes yet. Search above to add them, or skip for now."
                 )}
               </SheetNote>
             )}

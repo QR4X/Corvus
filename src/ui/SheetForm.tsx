@@ -52,9 +52,7 @@ export function SheetInput({
     <input
       ref={ref}
 
-      className={
-        withSpark ? "corvus-field-input corvus-has-spark" : "corvus-field-input"
-      }
+      className="corvus-field-input"
       type="text"
       value={value}
       placeholder={placeholder}
@@ -84,7 +82,7 @@ export function SheetTextarea({
   return (
     <textarea
       ref={ref}
-      className={withSpark ? "corvus-textarea corvus-has-spark" : "corvus-textarea"}
+      className="corvus-textarea"
       value={value}
       placeholder={placeholder}
       rows={rows}

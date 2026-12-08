@@ -172,7 +172,7 @@ describe("attachmentThumb", () => {
     ).toEqual({ kind: "image", url: "data:image/png;base64,AA" });
   });
 
-  it("gives links, pasted text and vault notes different emojis", () => {
+  it("gives links, pasted text and vault notes different icons", () => {
     const link = attachmentThumb(linkNote("https://x.com", "T", "c"));
     const pasted = attachmentThumb({
       type: "note",
@@ -185,24 +185,24 @@ describe("attachmentThumb", () => {
       content: "x",
     });
     expect([link, pasted, note].map((t) => t.kind)).toEqual([
-      "emoji",
-      "emoji",
-      "emoji",
+      "icon",
+      "icon",
+      "icon",
     ]);
-    const chars = [link, pasted, note].map((t) =>
-      t.kind === "emoji" ? t.char : ""
+    const names = [link, pasted, note].map((t) =>
+      t.kind === "icon" ? t.name : ""
     );
-    expect(new Set(chars).size).toBe(3);
+    expect(new Set(names).size).toBe(3);
   });
 
-  it("gives PDF and audio their own emoji", () => {
+  it("gives PDF and audio their own icon", () => {
     expect(attachmentThumb({ type: "pdf", name: "a.pdf" })).toEqual({
-      kind: "emoji",
-      char: "📕",
+      kind: "icon",
+      name: "file-text",
     });
     expect(attachmentThumb({ type: "audio", path: "a.webm" })).toEqual({
-      kind: "emoji",
-      char: "🎙️",
+      kind: "icon",
+      name: "mic",
     });
   });
 });

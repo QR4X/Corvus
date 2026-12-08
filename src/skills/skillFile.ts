@@ -8,6 +8,7 @@ export interface SkillDraft {
   color: string;
 
   mode: string;
+  modes?: string[];
 
   body: string;
 }
@@ -56,7 +57,14 @@ export function skillMarkdown(d: SkillDraft): string {
 
   if (d.color && d.color !== "default") lines.push(`color: ${yaml(d.color)}`);
 
-  if (d.mode) lines.push(`mode: ${yaml(d.mode)}`);
+  const multi = (d.modes ?? []).filter(Boolean);
+  if (multi.length > 1) {
+    lines.push(`modes: [${multi.map(yaml).join(", ")}]`);
+  } else if (multi.length === 1) {
+    lines.push(`mode: ${yaml(multi[0])}`);
+  } else if (d.mode) {
+    lines.push(`mode: ${yaml(d.mode)}`);
+  }
   lines.push("---", "", d.body.trim(), "");
   return lines.join("\n");
 }

@@ -1,5 +1,6 @@
 import { TFile, TFolder, type App, parseYaml, normalizePath } from "obsidian";
 import { asText } from "../core/text";
+import { CHAT_MODES, isChatMode, type ChatMode } from "../core/session";
 import { SKILLS_FOLDER } from "../core/vaultPaths";
 
 export interface Skill {
@@ -12,11 +13,21 @@ export interface Skill {
   color: string;
 
   mode?: string;
+  modes?: ChatMode[];
 
   body: string;
   path: string;
 
   mtime: number;
+}
+
+export function skillModes(s: {
+  mode?: string;
+  modes?: readonly string[];
+}): ChatMode[] {
+  const raw = s.modes && s.modes.length > 0 ? s.modes : s.mode ? [s.mode] : [];
+  const valid = CHAT_MODES.filter((m) => raw.includes(m));
+  return valid.length === CHAT_MODES.length ? [] : valid;
 }
 
 function parseSkillFile(
@@ -39,6 +50,16 @@ function parseSkillFile(
   if (!body) return null;
   const base = (path.replace(/\.md$/i, "").split("/").pop() ?? path).trim();
   const name = asText(fm.name) || base;
+  const parsedModes = Array.isArray(fm.modes)
+    ? fm.modes.map((x) => asText(x)).filter(isChatMode)
+    : [];
+  const singleMode = asText(fm.mode) || undefined;
+  const modes =
+    parsedModes.length > 0
+      ? CHAT_MODES.filter((cm) => parsedModes.includes(cm))
+      : singleMode && isChatMode(singleMode)
+        ? [singleMode]
+        : undefined;
   return {
     id: "skill-" + base.toLowerCase().replace(/[^\w-]+/g, "-"),
     name,
@@ -46,7 +67,8 @@ function parseSkillFile(
     icon: asText(fm.icon) || "sparkles",
 
     color: asText(fm.color) || "default",
-    mode: asText(fm.mode) || undefined,
+    mode: modes && modes.length === 1 ? modes[0] : singleMode,
+    modes: modes && modes.length < CHAT_MODES.length ? modes : undefined,
     body,
     path,
     mtime,

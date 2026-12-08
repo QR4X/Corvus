@@ -41,6 +41,54 @@ export function activeNote(app: App): { path: string; basename: string } | null 
   return f && f.extension === "md" ? { path: f.path, basename: f.basename } : null;
 }
 
+export interface FolderLike {
+  path: string;
+  name: string;
+  notes: string[];
+}
+
+export function vaultFolders(app: App): FolderLike[] {
+  const byPath = new Map<string, Set<string>>();
+  for (const f of app.vault.getMarkdownFiles()) {
+    const parts = f.path.split("/");
+    parts.pop();
+    let acc = "";
+    for (const seg of parts) {
+      if (!seg || seg.startsWith(".")) break;
+      acc = acc ? `${acc}/${seg}` : seg;
+      let set = byPath.get(acc);
+      if (!set) {
+        set = new Set();
+        byPath.set(acc, set);
+      }
+      set.add(f.path);
+    }
+  }
+  const all =
+    typeof app.vault.getAllLoadedFiles === "function"
+      ? app.vault.getAllLoadedFiles()
+      : [];
+  for (const item of all) {
+    if (
+      item &&
+      "children" in item &&
+      typeof item.path === "string" &&
+      item.path &&
+      !item.path.startsWith(".") &&
+      !item.path.split("/").some((s) => s.startsWith("."))
+    ) {
+      if (!byPath.has(item.path)) byPath.set(item.path, new Set());
+    }
+  }
+  return [...byPath.entries()]
+    .map(([path, set]) => ({
+      path,
+      name: path.split("/").pop() ?? path,
+      notes: [...set].sort((a, b) => a.localeCompare(b)),
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
 export function vaultNotes(app: App): NoteLike[] {
   return app.vault.getMarkdownFiles().map((f) => ({
     path: f.path,

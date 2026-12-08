@@ -1,10 +1,10 @@
-import { CHAT_MODES } from "../core/session";
+import { CHAT_MODES, type ChatMode } from "../core/session";
 import { SKILL_ICONS, type SkillDraft } from "../skills/skillFile";
+import { skillModes } from "../skills/skills";
 import { PROJECT_COLORS, projectColor } from "../projects";
 import { Icon } from "./Icon";
 import { MODULES } from "./modules";
 import {
-  SheetChoices,
   SheetField,
   SheetIconCatalog,
   SheetIconGrid,
@@ -213,26 +213,57 @@ export function SkillForm({
       )}
 
       {}
-      {shows("mode") && (
-      <SheetField
-        label={tr("Opens in")}
-        hint={tr("Using the skill switches to this mode.")}
-      >
-        <SheetChoices
-          label={tr("Mode")}
-          value={draft.mode}
-          onPick={(mode) => set({ mode })}
-          items={[
-            { id: "", label: tr("Wherever I am") },
-            ...CHAT_MODES.map((m) => ({
-              id: m,
-              label: MODULES[m].short,
-              icon: MODULES[m].icon,
-            })),
-          ]}
-        />
-      </SheetField>
-      )}
+      {shows("mode") && (() => {
+        const selected = skillModes(draft);
+        const isAny = selected.length === 0;
+        const toggleMode = (m: ChatMode) => {
+          const cur = isAny ? [] : selected;
+          const next = cur.includes(m)
+            ? cur.filter((x) => x !== m)
+            : CHAT_MODES.filter((cm) => cur.includes(cm) || cm === m);
+          if (next.length === 0 || next.length === CHAT_MODES.length) {
+            set({ mode: "", modes: undefined });
+          } else {
+            set({ mode: next.length === 1 ? next[0] : "", modes: next });
+          }
+        };
+        return (
+          <SheetField
+            label={tr("Available in")}
+            hint={tr("Pick one or more modes, or leave on Any mode.")}
+          >
+            <div className="corvus-mode-multi" role="group" aria-label={tr("Mode")}>
+              <button
+                type="button"
+                className={isAny ? "corvus-mode-chip is-active" : "corvus-mode-chip"}
+                aria-pressed={isAny}
+                onClick={() => set({ mode: "", modes: undefined })}
+              >
+                <Icon name="globe" size={14} />
+                <span>{tr("Any mode")}</span>
+              </button>
+              {CHAT_MODES.map((m) => {
+                const active = !isAny && selected.includes(m);
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    data-mode={m}
+                    className={
+                      active ? "corvus-mode-chip is-active" : "corvus-mode-chip"
+                    }
+                    aria-pressed={active}
+                    onClick={() => toggleMode(m)}
+                  >
+                    <span className="corvus-dash-mode-dot" aria-hidden="true" />
+                    <span>{tr(MODULES[m].short)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </SheetField>
+        );
+      })()}
 
       {}
       {shows("color") && (

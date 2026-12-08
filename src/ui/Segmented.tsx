@@ -41,6 +41,7 @@ export function Segmented({
         <button
           key={o.id}
           type="button"
+          data-mode={o.id}
           className={o.id === value ? "corvus-mode is-active" : "corvus-mode"}
           aria-pressed={o.id === value}
           onClick={() => onChange(o.id)}

@@ -663,7 +663,7 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
       chat,
       tr("Voice"),
       null,
-      tr("Eleven of them — tap ▶ in the list to hear one before you pick it."),
+      tr("Eleven of them. Tap Play in the list to hear one before you pick it."),
       "ttsVoice",
       () =>
         OPENAI_VOICES.map((v) => ({
@@ -720,7 +720,7 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
       tr("ElevenLabs voice"),
       tr("Voice"),
       tr(
-        "Cloned ones are marked. Tap ▶ to hear any of them."
+        "Cloned ones are marked. Tap Play to hear any of them."
       ),
       ui.elevenVoice,
       { visible: () => elevenReads() && s().elevenVoices.length > 0, aliases: ["voice"] }

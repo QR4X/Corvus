@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 import { Notice, TFile, normalizePath } from "obsidian";
 import type CorvusPlugin from "../main";
-import type { Skill } from "../skills/skills";
+import { skillModes, type Skill } from "../skills/skills";
 import {
   EMPTY_SKILL_DRAFT,
   skillFileName,
@@ -21,8 +21,14 @@ import { wizardFoot } from "./wizard";
 import { SkillForm, SKILL_STEPS } from "./SkillSheet";
 import { openActions } from "./menu";
 import { MODULES, relativeShort } from "./modules";
-import { CHAT_MODES, isChatMode } from "../core/session";
+import { CHAT_MODES, isChatMode, type ChatMode } from "../core/session";
 import { mark, tr } from "../i18n/tr";
+
+const MODE_RING_COLOR: Record<ChatMode, string> = {
+  chat: "var(--corvus-mode-chat)",
+  "vault-qa": "var(--corvus-mode-vault)",
+  agent: "var(--corvus-mode-agent)",
+};
 
 const TABS: Array<{ id: string; label: string }> = [
   { id: "all", label: mark("All") },
@@ -46,6 +52,8 @@ export function SkillsView({
   const [draft, setDraft] = useState<SkillDraft | null>(null);
 
   const [editingPath, setEditingPath] = useState<string | null>(null);
+  const [openSkillId, setOpenSkillId] = useState<string | null>(null);
+  const [compactList, setCompactList] = useState(false);
 
   const [step, setStep] = useState(0);
 
@@ -59,12 +67,18 @@ export function SkillsView({
 
   const skills = plugin.skills;
   const folder = plugin.settings.skillsPath || SKILLS_FOLDER;
+  const openSkill = skills.find((s) => s.id === openSkillId) ?? null;
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
 
     const inMode =
-      tab === "all" ? skills : skills.filter((s) => (s.mode ?? "") === tab);
+      tab === "all"
+        ? skills
+        : skills.filter((s) => {
+            const ms = skillModes(s);
+            return ms.length === 0 || (isChatMode(tab) && ms.includes(tab));
+          });
     if (!q) return inMode;
     return inMode.filter(
       (s) =>
@@ -98,12 +112,14 @@ export function SkillsView({
   const startEdit = (s: Skill) => {
     setEditingPath(s.path);
     setBrowsing(false);
+    const ms = skillModes(s);
     setDraft({
       name: s.name,
       description: s.description,
       icon: s.icon,
       color: s.color,
-      mode: s.mode ?? "",
+      mode: ms.length === 1 ? ms[0] : "",
+      modes: ms.length > 0 ? ms : undefined,
       body: s.body,
     });
   };
@@ -125,12 +141,10 @@ export function SkillsView({
         ? plugin.app.vault.getAbstractFileByPath(editingPath)
         : null;
       if (existing instanceof TFile) {
-
         if (existing.path !== targetPath) {
           await plugin.app.fileManager.renameFile(existing, targetPath);
         }
         const file = plugin.app.vault.getAbstractFileByPath(targetPath);
-
         if (file instanceof TFile) {
           await plugin.app.vault.modify(file, content);
         }
@@ -149,6 +163,33 @@ export function SkillsView({
     }
   };
 
+  const updateSkillModes = async (s: Skill, next: ChatMode[]) => {
+    const f = plugin.app.vault.getAbstractFileByPath(s.path);
+    if (!(f instanceof TFile)) return;
+    const normalized =
+      next.length === 0 || next.length === CHAT_MODES.length ? [] : next;
+    const nextDraft: SkillDraft = {
+      name: s.name,
+      description: s.description,
+      icon: s.icon,
+      color: s.color,
+      mode: normalized.length === 1 ? normalized[0] : "",
+      modes: normalized.length > 0 ? normalized : undefined,
+      body: s.body,
+    };
+    try {
+      await plugin.app.vault.modify(f, skillMarkdown(nextDraft));
+      await plugin.reloadSkills();
+      force();
+    } catch (err) {
+      new Notice(
+        tr("Could not update modes: {error}", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+    }
+  };
+
   const deleteSkill = async (s: Skill) => {
     const ok = await new ConfirmModal(plugin.app, {
       title: tr("Delete \"{name}\"?", { name: s.name }),
@@ -159,6 +200,7 @@ export function SkillsView({
     if (!ok) return;
     const f = plugin.app.vault.getAbstractFileByPath(s.path);
     if (f) await plugin.app.fileManager.trashFile(f);
+    if (openSkillId === s.id) setOpenSkillId(null);
     await plugin.reloadSkills();
     force();
   };
@@ -197,6 +239,36 @@ export function SkillsView({
       problem={problem}
       onSubmit={() => void save()}
     />
+  ) : openSkill ? (
+    <div className="corvus-skill-detail-foot">
+      <button
+        type="button"
+        className="corvus-mode-chip"
+        onClick={() => startEdit(openSkill)}
+      >
+        <Icon name="pencil" size={14} />
+        <span>{tr("Edit")}</span>
+      </button>
+      <button
+        type="button"
+        className="corvus-mode-chip"
+        onClick={() => openNote(openSkill.path)}
+      >
+        <Icon name="file-text" size={14} />
+        <span>{tr("Open note")}</span>
+      </button>
+      <button
+        type="button"
+        className="corvus-form-submit corvus-skill-use-btn"
+        onClick={() => {
+          setOpenSkillId(null);
+          onUse(openSkill);
+        }}
+      >
+        <Icon name="corner-down-left" size={15} />
+        <span>{tr("Use skill")}</span>
+      </button>
+    </div>
   ) : undefined;
 
   return (
@@ -212,37 +284,46 @@ export function SkillsView({
       action={
         inForm
           ? undefined
-          : {
-              icon: "plus",
-              label: tr("New skill"),
-              text: tr("New"),
-              onClick: startCreate,
-            }
+          : openSkill
+            ? {
+                icon: "trash-2",
+                label: tr("Delete"),
+                onClick: () => void deleteSkill(openSkill),
+              }
+            : {
+                icon: "plus",
+                label: tr("New skill"),
+                text: tr("New"),
+                onClick: startCreate,
+              }
       }
 
       title={
         creating
-          ? 
-
-            tr("New skill · {step}", { step: tr(SKILL_STEPS[step].label) })
+          ? tr("New skill · {step}", { step: tr(SKILL_STEPS[step].label) })
           : inForm
             ? tr("Edit skill")
-            : tr("Skills")
+            : openSkill
+              ? openSkill.name
+              : tr("Skills")
       }
       open={open}
       onClose={() => {
         closeForm();
+        setOpenSkillId(null);
         onClose();
       }}
 
       onBack={
-        !inForm
-          ? undefined
-          : creating &&
-              wizardFoot({ current: step, total: SKILL_STEPS.length }).back ===
-                "step"
+        inForm
+          ? creating &&
+            wizardFoot({ current: step, total: SKILL_STEPS.length }).back ===
+              "step"
             ? () => setStep(step - 1)
             : closeForm
+          : openSkill
+            ? () => setOpenSkillId(null)
+            : undefined
       }
 
       startFull
@@ -259,7 +340,77 @@ export function SkillsView({
           browsing={browsing}
           onBrowse={setBrowsing}
         />
-      ) : (
+      ) : openSkill ? (() => {
+        const selected = skillModes(openSkill);
+        const isAny = selected.length === 0;
+        const toggleMode = (m: ChatMode) => {
+          const cur = isAny ? [] : selected;
+          const next = cur.includes(m)
+            ? cur.filter((x) => x !== m)
+            : CHAT_MODES.filter((cm) => cur.includes(cm) || cm === m);
+          void updateSkillModes(openSkill, next);
+        };
+        return (
+          <div className="corvus-skill-detail">
+            <div className="corvus-form-preview">
+              <span
+                className="corvus-thing-mark"
+                style={{ color: projectColor(openSkill.color) }}
+                aria-hidden="true"
+              >
+                <Icon name={openSkill.icon || "sparkles"} size={20} />
+              </span>
+              <span className="corvus-thing-text">
+                <span className="corvus-thing-name">{openSkill.name}</span>
+                <span className="corvus-thing-note">
+                  {openSkill.description || openSkill.path}
+                </span>
+              </span>
+            </div>
+
+            <div className="corvus-field">
+              <span className="corvus-field-label">{tr("Available in")}</span>
+              <span className="corvus-field-hint">
+                {tr("Toggle modes to move this skill directly.")}
+              </span>
+              <div className="corvus-mode-multi" role="group" aria-label={tr("Mode")}>
+                <button
+                  type="button"
+                  className={isAny ? "corvus-mode-chip is-active" : "corvus-mode-chip"}
+                  aria-pressed={isAny}
+                  onClick={() => void updateSkillModes(openSkill, [])}
+                >
+                  <Icon name="globe" size={14} />
+                  <span>{tr("Any mode")}</span>
+                </button>
+                {CHAT_MODES.map((m) => {
+                  const active = !isAny && selected.includes(m);
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      data-mode={m}
+                      className={
+                        active ? "corvus-mode-chip is-active" : "corvus-mode-chip"
+                      }
+                      aria-pressed={active}
+                      onClick={() => toggleMode(m)}
+                    >
+                      <span className="corvus-dash-mode-dot" aria-hidden="true" />
+                      <span>{tr(MODULES[m].short)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="corvus-field">
+              <span className="corvus-field-label">{tr("Prompt")}</span>
+              <pre className="corvus-skill-prompt-box">{openSkill.body}</pre>
+            </div>
+          </div>
+        );
+      })() : (
 
         <FullList>
         <div className="corvus-sheet-stack">
@@ -278,21 +429,61 @@ export function SkillsView({
           )}
 
           {}
-          <SheetSearch
-            value={query}
-            placeholder={tr("Search skills")}
-            found={visible.length}
-            onChange={setQuery}
-          />
+          <div className="corvus-skills-toolbar">
+            <SheetSearch
+              value={query}
+              placeholder={tr("Search skills")}
+              found={visible.length}
+              onChange={setQuery}
+            />
+            {skills.length > 0 && (
+              <button
+                type="button"
+                className="corvus-icon-btn"
+                aria-label={
+                  compactList ? tr("Grid view") : tr("Compact list view")
+                }
+                title={compactList ? tr("Grid view") : tr("Compact list view")}
+                onClick={() => setCompactList((v) => !v)}
+              >
+                <Icon name={compactList ? "layout-grid" : "list"} size={16} />
+              </button>
+            )}
+          </div>
 
           {visible.length > 0 && (
-            <div className="corvus-tiles">
-              {visible.map((s) => (
+            <div className={compactList ? "corvus-tiles is-list" : "corvus-tiles"}>
+              {visible.map((s) => {
+                const ms = skillModes(s);
+                const ringModes: ChatMode[] =
+                  ms.length === 0 ? [...CHAT_MODES] : ms;
+                const ringStyle =
+                  tab === "all"
+                    ? ({
+                        "--corvus-rc1": MODE_RING_COLOR[ringModes[0]],
+                        "--corvus-rc2": ringModes[1]
+                          ? MODE_RING_COLOR[ringModes[1]]
+                          : undefined,
+                        "--corvus-rc3": ringModes[2]
+                          ? MODE_RING_COLOR[ringModes[2]]
+                          : undefined,
+                      } as Record<string, string | undefined>)
+                    : undefined;
+                const modeLabel =
+                  ms.length === 0
+                    ? tr("Any mode")
+                    : ms.map((m) => tr(MODULES[m].short)).join(" · ");
+                return (
                 <div key={s.id} className="corvus-tile-wrap">
                   <button
                     type="button"
-                    className="corvus-tile"
-                    onClick={() => onUse(s)}
+                    className={
+                      tab === "all"
+                        ? `corvus-tile corvus-tile-rings-${ringModes.length}`
+                        : "corvus-tile"
+                    }
+                    style={ringStyle}
+                    onClick={() => setOpenSkillId(s.id)}
                   >
                     {}
                     <span className="corvus-tile-paper">
@@ -311,21 +502,12 @@ export function SkillsView({
                       <span className="corvus-tile-name">{s.name}</span>
                     </span>
                     <span className="corvus-tile-meta">
-                      <Icon
-                        name={
-                          isChatMode(s.mode) ? MODULES[s.mode].icon : "sparkles"
-                        }
-                        size={16}
-                      />
-                      <span>
-                        {s.mtime
-                          ? tr("Edited {time}", {
-                              time: relativeShort(
-                                new Date(s.mtime).toISOString()
-                              ),
-                            })
-                          : s.description || tr("Prompt")}
-                      </span>
+                      <span className="corvus-tile-modes">{modeLabel}</span>
+                      {s.mtime ? (
+                        <span className="corvus-tile-age">
+                          · {relativeShort(new Date(s.mtime).toISOString())}
+                        </span>
+                      ) : null}
                     </span>
                   </button>
                   <button
@@ -361,7 +543,8 @@ export function SkillsView({
                     <Icon name="more-horizontal" size={18} />
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

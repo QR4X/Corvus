@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rankNotes, wikilinkQuery, type NoteLike } from "../src/ui/notePicker";
+import { rankNotes, vaultFolders, wikilinkQuery, type NoteLike } from "../src/ui/notePicker";
 
 const n = (path: string, mtime = 0): NoteLike => ({
   path,
@@ -104,5 +104,26 @@ describe("wikilinkQuery length limit", () => {
   it("still opens for a long but plausible query", () => {
     const text = "[[" + "x".repeat(40);
     expect(wikilinkQuery(text, text.length)?.query).toHaveLength(40);
+  });
+});
+
+describe("vaultFolders", () => {
+  it("groups nested markdown notes by folder and skips dotfiles", () => {
+    const fakeApp = {
+      vault: {
+        getMarkdownFiles: () => [
+          { path: "Root.md" },
+          { path: "Trips/Alps/Route.md" },
+          { path: "Trips/Gear.md" },
+          { path: ".obsidian/ignored.md" },
+        ],
+        getAllLoadedFiles: () => [{ path: "EmptyFolder", children: [] }],
+      },
+    } as never;
+    expect(vaultFolders(fakeApp)).toEqual([
+      { path: "EmptyFolder", name: "EmptyFolder", notes: [] },
+      { path: "Trips", name: "Trips", notes: ["Trips/Alps/Route.md", "Trips/Gear.md"] },
+      { path: "Trips/Alps", name: "Alps", notes: ["Trips/Alps/Route.md"] },
+    ]);
   });
 });
