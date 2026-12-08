@@ -30,6 +30,7 @@ function asarCandidates() {
       return [
         "/opt/Obsidian/resources/obsidian.asar",
         "/usr/lib/obsidian/resources/obsidian.asar",
+        "/usr/lib/obsidian/obsidian.asar",
         path.join(home, ".local/share/obsidian/resources/obsidian.asar"),
       ];
   }
