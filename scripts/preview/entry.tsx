@@ -271,6 +271,8 @@ Mock note content, enough to serve as context.`,
     defaultEffort: "med",
     defaultProvider: "openai",
     defaultMode: "chat",
+    startupChatMode:
+      scenario === "dashboard" || !params.has("s") ? "dashboard" : undefined,
     voiceEnabled: true,
     voiceModel: "gpt-4o-mini-transcribe",
     voiceLanguage: "pt",
