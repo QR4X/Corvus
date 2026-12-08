@@ -8108,6 +8108,50 @@ body.is-mobile .corvus-root .corvus-composer {
   color: var(--corvus-mode-agent);
 }
 
+.corvus-root,
+.corvus-root .corvus-chat,
+.corvus-root .corvus-messages,
+.corvus-root .corvus-sheet,
+.corvus-root .corvus-sheet-body,
+.corvus-root .corvus-dash-launch,
+.corvus-root .corvus-dash-recents,
+.corvus-root .corvus-usage,
+.corvus-root .corvus-composer {
+  max-width: 100%;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+.corvus-root .corvus-dash-launch,
+.corvus-root .corvus-dash-recents,
+.corvus-root .corvus-usage,
+.corvus-root .corvus-usage-foot,
+.corvus-root .corvus-rag,
+.corvus-root .corvus-rag-text,
+.corvus-root .corvus-tiles {
+  min-width: 0;
+}
+
+.corvus-root .corvus-rag-text {
+  overflow-wrap: anywhere;
+}
+
+.corvus-root .corvus-usage-foot {
+  flex-wrap: wrap;
+}
+
+.corvus-root .corvus-heat {
+  overflow-x: hidden;
+  grid-auto-columns: minmax(4px, 1fr);
+}
+
+body.is-mobile .corvus-root,
+body.is-mobile .corvus-root .corvus-messages,
+body.is-mobile .corvus-root .corvus-sheet-body {
+  touch-action: pan-y;
+  overscroll-behavior-x: none;
+}
+
 .corvus-root .corvus-thing-mark,
 .corvus-root button.corvus-icontile,
 .corvus-root button.corvus-swatch,
