@@ -8,10 +8,6 @@ import {
 } from "./voiceSegments";
 import { tr } from "../i18n/tr";
 
-const INTERIM_MS = 2000;
-
-const FIRST_INTERIM_MS = 900;
-
 const TIMESLICE_MS = 250;
 
 const AUDIO_BPS = 64000;
@@ -88,8 +84,6 @@ export function useVoice(opts: VoiceOptions): Voice {
   const rafRef = useRef<number | null>(null);
   const tickRef = useRef<number | null>(null);
   const levelTimerRef = useRef<number | null>(null);
-  const interimRef = useRef<number | null>(null);
-  const firstInterimRef = useRef<number | null>(null);
 
   const segsRef = useRef<Segment[]>([]);
 
@@ -100,10 +94,6 @@ export function useVoice(opts: VoiceOptions): Voice {
   const pendingRef = useRef<Promise<unknown>[]>([]);
 
   const currentSegRef = useRef(0);
-
-  const partialRef = useRef("");
-
-  const partialBusyRef = useRef(false);
 
   const silenceSinceRef = useRef<number | null>(null);
 
@@ -121,14 +111,9 @@ export function useVoice(opts: VoiceOptions): Voice {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     if (tickRef.current !== null) window.clearInterval(tickRef.current);
     if (levelTimerRef.current !== null) window.clearInterval(levelTimerRef.current);
-    if (interimRef.current !== null) window.clearInterval(interimRef.current);
-    if (firstInterimRef.current !== null)
-      window.clearTimeout(firstInterimRef.current);
     rafRef.current = null;
     tickRef.current = null;
     levelTimerRef.current = null;
-    interimRef.current = null;
-    firstInterimRef.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     void audioCtxRef.current?.close().catch(() => {});
@@ -162,9 +147,7 @@ export function useVoice(opts: VoiceOptions): Voice {
 
   const publish = useCallback(() => {
     if (discardedRef.current) return;
-    optsRef.current.onTranscript(
-      joinTranscripts(finalsRef.current, partialRef.current)
-    );
+    optsRef.current.onTranscript(joinTranscripts(finalsRef.current, ""));
   }, []);
 
   const upload = useCallback(async (seg: Segment) => {
@@ -195,30 +178,6 @@ export function useVoice(opts: VoiceOptions): Voice {
     },
     [upload, publish]
   );
-
-  const transcribePartial = useCallback(async () => {
-    if (partialBusyRef.current) return;
-    const rec = recRef.current;
-    if (!rec || rec.state !== "recording") return;
-    const i = currentSegRef.current;
-    const seg = segsRef.current[i];
-    if (!seg || seg.chunks.length === 0 || seg.mime.includes("mp4")) return;
-    partialBusyRef.current = true;
-    try {
-      const text = await upload({ chunks: [...seg.chunks], mime: seg.mime });
-
-      if (
-        currentSegRef.current === i &&
-        !discardedRef.current &&
-        recRef.current?.state === "recording"
-      ) {
-        partialRef.current = text.trim();
-        publish();
-      }
-    } catch { void 0; } finally {
-      partialBusyRef.current = false;
-    }
-  }, [upload, publish]);
 
   const openRecorder = useCallback((i: number) => {
     const stream = streamRef.current;
@@ -254,7 +213,6 @@ export function useVoice(opts: VoiceOptions): Voice {
       const i = currentSegRef.current;
       pendingRef.current.push(transcribeSegment(i));
       currentSegRef.current = i + 1;
-      partialRef.current = "";
       segStartedRef.current = Date.now();
       silenceSinceRef.current = null;
 
@@ -269,7 +227,6 @@ export function useVoice(opts: VoiceOptions): Voice {
 
   const finalize = useCallback(async () => {
     pendingRef.current.push(transcribeSegment(currentSegRef.current));
-    partialRef.current = "";
     await Promise.allSettled(pendingRef.current);
     pendingRef.current = [];
     const failed = [...failedRef.current];
@@ -326,8 +283,6 @@ export function useVoice(opts: VoiceOptions): Voice {
     failedRef.current = new Set();
     pendingRef.current = [];
     currentSegRef.current = 0;
-    partialRef.current = "";
-    partialBusyRef.current = false;
     silenceSinceRef.current = null;
     analyserRef.current = null;
     bufRef.current = null;
@@ -403,16 +358,6 @@ export function useVoice(opts: VoiceOptions): Voice {
       if (recRef.current?.state === "recording") readLevel();
     }, LEVEL_MS);
 
-    const requestInterim = () => {
-      const active = recRef.current;
-      if (active?.state !== "recording") return;
-
-      active.requestData();
-      window.setTimeout(() => void transcribePartial(), 60);
-    };
-    firstInterimRef.current = window.setTimeout(requestInterim, FIRST_INTERIM_MS);
-    interimRef.current = window.setInterval(requestInterim, INTERIM_MS);
-
     if (analyserRef.current) {
       let last = 0;
       const sample = () => {
@@ -428,7 +373,7 @@ export function useVoice(opts: VoiceOptions): Voice {
 
     setState("recording");
     return true;
-  }, [openRecorder, cleanup, finalize, readLevel, rotate, transcribePartial]);
+  }, [openRecorder, cleanup, finalize, readLevel, rotate]);
 
   const cancel = useCallback(() => {
     const rec = recRef.current;
