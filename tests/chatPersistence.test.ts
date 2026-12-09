@@ -1,9 +1,14 @@
+import type { App } from "obsidian";
 import { describe, it, expect } from "vitest";
 import { chatIndexSignature } from "../src/core/chatIndex";
 import {
   renderChatMarkdown,
   parseChatMarkdown,
   summaryFromFrontmatter,
+  isExpiredChat,
+  archiveChat,
+  listAllChats,
+  pruneExpiredChats,
   type ChatData,
 } from "../src/core/chatPersistence";
 
@@ -297,5 +302,140 @@ describe("chatIndexSignature", () => {
 
   it("gives an empty list its own signature", () => {
     expect(chatIndexSignature([])).toBe("0:");
+  });
+});
+
+function fakeVaultApp(initial: Record<string, string> = {}) {
+  const files = new Map<string, string>(Object.entries(initial));
+  const trashed: string[] = [];
+  const adapter = {
+    exists: async (p: string) =>
+      files.has(p) || Array.from(files.keys()).some((k) => k.startsWith(`${p}/`)),
+    mkdir: async () => {},
+    read: async (p: string) => {
+      const v = files.get(p);
+      if (v === undefined) throw new Error(`missing ${p}`);
+      return v;
+    },
+    write: async (p: string, data: string) => {
+      files.set(p, data);
+    },
+    remove: async (p: string) => {
+      files.delete(p);
+    },
+    trashSystem: async (p: string) => {
+      files.delete(p);
+      trashed.push(p);
+      return true;
+    },
+    trashLocal: async (p: string) => {
+      files.delete(p);
+      trashed.push(p);
+    },
+    list: async (dir: string) => {
+      const prefix = dir.replace(/\/+$/, "") + "/";
+      const outFiles: string[] = [];
+      const outFolders = new Set<string>();
+      for (const k of files.keys()) {
+        if (!k.startsWith(prefix)) continue;
+        const rest = k.slice(prefix.length);
+        const slash = rest.indexOf("/");
+        if (slash === -1) outFiles.push(k);
+        else outFolders.add(prefix + rest.slice(0, slash));
+      }
+      return { files: outFiles, folders: Array.from(outFolders) };
+    },
+  };
+  const app = {
+    vault: {
+      adapter,
+      getAbstractFileByPath: () => null,
+    },
+    fileManager: {
+      trashFile: async () => {},
+    },
+    metadataCache: {
+      getCache: () => null,
+    },
+  } as unknown as App;
+  return { app, files, trashed };
+}
+
+describe("chat retention and archiving", () => {
+  const now = Date.parse("2026-07-15T12:00:00.000Z");
+
+  it("evaluates expiry while protecting disabled retention, starred chats, and invalid dates", () => {
+    expect(isExpiredChat({ date: "2026-06-01T00:00:00.000Z", starred: false }, 30, now)).toBe(true);
+    expect(isExpiredChat({ date: "2026-07-01T00:00:00.000Z", starred: false }, 30, now)).toBe(false);
+    expect(isExpiredChat({ date: "2026-06-01T00:00:00.000Z", starred: true }, 30, now)).toBe(false);
+    expect(isExpiredChat({ date: "2026-06-01T00:00:00.000Z", starred: false }, 0, now)).toBe(false);
+    expect(isExpiredChat({ date: "not-a-date", starred: false }, 30, now)).toBe(false);
+  });
+
+  it("archives expired chats into <chatsPath>/archive/<mode>/ and excludes them from listAllChats", async () => {
+    const oldChat = renderChatMarkdown({ ...baseChat, id: "old1", date: "2026-05-01T00:00:00.000Z" });
+    const freshChat = renderChatMarkdown({ ...baseChat, id: "new1", date: "2026-07-10T00:00:00.000Z" });
+    const starredChat = renderChatMarkdown({
+      ...baseChat,
+      id: "star1",
+      date: "2026-05-01T00:00:00.000Z",
+      starred: true,
+    });
+    const { app, files } = fakeVaultApp({
+      "corvus/chats/chat/old1.md": oldChat,
+      "corvus/chats/chat/new1.md": freshChat,
+      "corvus/chats/chat/star1.md": starredChat,
+    });
+
+    const pruned = await pruneExpiredChats(app, "corvus/chats", {
+      retentionDays: 30,
+      action: "archive",
+      nowMs: now,
+    });
+
+    expect(pruned).toEqual(["old1"]);
+    expect(files.has("corvus/chats/chat/old1.md")).toBe(false);
+    expect(files.get("corvus/chats/archive/chat/old1.md")).toBe(oldChat);
+    expect(files.has("corvus/chats/chat/new1.md")).toBe(true);
+    expect(files.has("corvus/chats/chat/star1.md")).toBe(true);
+
+    const listed = await listAllChats(app, "corvus/chats", 100);
+    expect(listed.map((c) => c.id).sort()).toEqual(["new1", "star1"]);
+  });
+
+  it("trashes expired chats when action is delete and skips work when retentionDays is 0", async () => {
+    const oldChat = renderChatMarkdown({
+      ...baseChat,
+      id: "old2",
+      mode: "agent",
+      date: "2026-05-01T00:00:00.000Z",
+    });
+    const { app, files, trashed } = fakeVaultApp({
+      "corvus/chats/agent/old2.md": oldChat,
+    });
+
+    expect(
+      await pruneExpiredChats(app, "corvus/chats", {
+        retentionDays: 0,
+        action: "delete",
+        nowMs: now,
+      })
+    ).toEqual([]);
+    expect(files.has("corvus/chats/agent/old2.md")).toBe(true);
+
+    const pruned = await pruneExpiredChats(app, "corvus/chats", {
+      retentionDays: 30,
+      action: "delete",
+      nowMs: now,
+    });
+    expect(pruned).toEqual(["old2"]);
+    expect(files.has("corvus/chats/agent/old2.md")).toBe(false);
+    expect(trashed).toEqual(["corvus/chats/agent/old2.md"]);
+  });
+
+  it("archiveChat is a safe no-op when the source file does not exist", async () => {
+    const { app, files } = fakeVaultApp();
+    await archiveChat(app, "corvus/chats", "chat", "missing");
+    expect(files.size).toBe(0);
   });
 });

@@ -28,6 +28,8 @@ const TEXT_KEYS = [
   "elevenModel",
   "openaiTier",
   "chatsPath",
+  "chatRetentionDays",
+  "chatRetentionAction",
   "skillsPath",
   "agentPermissionLevel",
   "agentInstructionsPath",
@@ -74,6 +76,12 @@ export function applyControl(
     case "chatsPath":
       s.chatsPath = v.trim() || DEFAULT_SETTINGS.chatsPath;
       return;
+    case "chatRetentionDays":
+      s.chatRetentionDays = Math.max(0, Math.floor(Number(v) || 0));
+      return;
+    case "chatRetentionAction":
+      s.chatRetentionAction = v === "delete" ? "delete" : "archive";
+      return;
     case "skillsPath":
       s.skillsPath = v.trim() || DEFAULT_SETTINGS.skillsPath;
       return;
@@ -85,7 +93,7 @@ export function applyControl(
       s.ragIndexPath = v.trim().replace(/^\/+|\/+$/g, "") || DEFAULT_SETTINGS.ragIndexPath;
       return;
     default:
-      s[key as Exclude<TextKey, "openaiTier">] = v;
+      s[key as Exclude<TextKey, "openaiTier" | "chatRetentionDays" | "chatRetentionAction">] = v;
   }
 }
 

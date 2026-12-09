@@ -540,6 +540,10 @@ async function listChats(
     .slice(0, limit);
 }
 
+export const ARCHIVE_SUBFOLDER = "archive";
+
+const MS_PER_DAY = 86_400_000;
+
 export async function listAllChats(
   app: App,
   chatsPath: string,
@@ -550,16 +554,74 @@ export async function listAllChats(
   const root = await app.vault.adapter.list(chatsPath);
 
   const perMode = await Promise.all(
-    root.folders.map((subfolder) => {
-
-      const mode = subfolder.split("/").pop() ?? "chat";
-      return listChats(app, chatsPath, mode, 10_000);
-    })
+    root.folders
+      .filter((subfolder) => subfolder.replace(/\/+$/, "").split("/").pop() !== ARCHIVE_SUBFOLDER)
+      .map((subfolder) => {
+        const mode = subfolder.replace(/\/+$/, "").split("/").pop() ?? "chat";
+        return listChats(app, chatsPath, mode, 10_000);
+      })
   );
   const all: ChatSummary[] = perMode.flat();
   return all
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, limit);
+}
+
+export function isExpiredChat(
+  chat: Pick<ChatSummary, "date" | "starred">,
+  retentionDays: number,
+  nowMs: number = Date.now()
+): boolean {
+  if (!Number.isFinite(retentionDays) || retentionDays <= 0) return false;
+  if (chat.starred) return false;
+  const ts = Date.parse(chat.date);
+  if (!Number.isFinite(ts)) return false;
+  return ts < nowMs - retentionDays * MS_PER_DAY;
+}
+
+export async function archiveChat(
+  app: App,
+  chatsPath: string,
+  mode: string,
+  chatId: string
+): Promise<void> {
+  const source = chatFilePath(chatsPath, mode, chatId);
+  const ad = app.vault.adapter;
+  if (!(await ad.exists(source))) return;
+  const targetFolder = `${chatsPath}/${ARCHIVE_SUBFOLDER}/${mode}`;
+  await ensureFolder(ad, targetFolder);
+  const target = `${targetFolder}/${chatId}.md`;
+  const content = await ad.read(source);
+  await ad.write(target, content);
+  if (!(await ad.exists(target))) {
+    throw new Error(`Failed to archive chat to ${target}`);
+  }
+  await ad.remove(source);
+}
+
+export async function pruneExpiredChats(
+  app: App,
+  chatsPath: string,
+  opts: { retentionDays: number; action: "archive" | "delete"; nowMs?: number }
+): Promise<string[]> {
+  if (!Number.isFinite(opts.retentionDays) || opts.retentionDays <= 0) return [];
+  const nowMs = opts.nowMs ?? Date.now();
+  const chats = await listAllChats(app, chatsPath, 100_000);
+  const pruned: string[] = [];
+  for (const chat of chats) {
+    if (!isExpiredChat(chat, opts.retentionDays, nowMs)) continue;
+    try {
+      if (opts.action === "delete") {
+        await deleteChat(app, chatsPath, chat.mode, chat.id);
+      } else {
+        await archiveChat(app, chatsPath, chat.mode, chat.id);
+      }
+      pruned.push(chat.id);
+    } catch (err) {
+      console.error(`[corvus] failed to ${opts.action} expired chat ${chat.id}:`, err);
+    }
+  }
+  return pruned;
 }
 
 export async function deleteChat(

@@ -95,6 +95,22 @@ describe("conversions", () => {
     expect(s.ttsEnabled).toBe(true);
   });
 
+  it("clamps chatRetentionDays and defaults unknown retention actions to archive", () => {
+    const s = fakeSettings();
+    applyControl(s, "chatRetentionDays", "30");
+    expect(s.chatRetentionDays).toBe(30);
+    applyControl(s, "chatRetentionDays", "-5");
+    expect(s.chatRetentionDays).toBe(0);
+    applyControl(s, "chatRetentionDays", "garbage");
+    expect(s.chatRetentionDays).toBe(0);
+    expect(readControl(fakeSettings({ chatRetentionDays: 90 }), "chatRetentionDays")).toBe("90");
+
+    applyControl(s, "chatRetentionAction", "delete");
+    expect(s.chatRetentionAction).toBe("delete");
+    applyControl(s, "chatRetentionAction", "invalid");
+    expect(s.chatRetentionAction).toBe("archive");
+  });
+
   it("reads fields missing from an old data.json as the default", () => {
     const s = fakeSettings();
     delete (s as Partial<CorvusSettings>).language;

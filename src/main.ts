@@ -21,6 +21,7 @@ import { SettingsStore } from "./settingsStore";
 import type { CorvusSettings } from "./settings";
 
 const SKILLS_RELOAD_DELAY_MS = 600;
+const CHAT_RETENTION_INTERVAL_MS = 86_400_000;
 
 export default class CorvusPlugin extends Plugin {
   settings!: CorvusSettings;
@@ -92,6 +93,11 @@ export default class CorvusPlugin extends Plugin {
     this.register(new UsageMeter(settings, save).install());
     this.register(() => this.chats.dispose());
     this.register(() => this.rag.dispose());
+    this.registerInterval(
+      window.setInterval(() => {
+        if (!this.store.isReadOnly) void this.chats.pruneExpired();
+      }, CHAT_RETENTION_INTERVAL_MS)
+    );
 
     this.app.workspace.onLayoutReady(() => void this.loadInBackground());
 
@@ -139,6 +145,7 @@ export default class CorvusPlugin extends Plugin {
   }
 
   private async loadInBackground(): Promise<void> {
+    if (!this.store.isReadOnly) await this.chats.pruneExpired();
     await this.models.start();
     await this.reloadSkills();
     await this.rag.load();
