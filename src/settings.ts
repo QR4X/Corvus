@@ -103,6 +103,8 @@ export interface CorvusSettings {
   effortConfigs: Partial<Record<EffortLevel, Partial<EffortConfig>>>;
 
   chatsPath: string;
+  chatRetentionDays: number;
+  chatRetentionAction: "archive" | "delete";
   skillsPath: string;
 
   projects: Project[];
@@ -222,6 +224,8 @@ export const DEFAULT_SETTINGS: CorvusSettings = {
   effortConfigs: {},
 
   chatsPath: CHATS_FOLDER,
+  chatRetentionDays: 0,
+  chatRetentionAction: "archive",
   skillsPath: SKILLS_FOLDER,
   projects: [],
   ragIndexPath: INDEX_FOLDER,

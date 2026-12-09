@@ -297,8 +297,12 @@ describe("choice menus", () => {
     expect(perm.items.map((i) => i.value)).toEqual(["ask", "vault", "yolo"]);
   });
 
-  it("puts the remaining choice menus in the Chat tab", () => {
+  it("puts the remaining choice menus in the Chat and Vault tabs", () => {
     expect(picked.filter((p) => p.tab === "rag").map((p) => p.key)).toEqual(["ragQuantProfile"]);
+    expect(picked.filter((p) => p.tab === "vault").map((p) => p.key)).toEqual([
+      "chatRetentionDays",
+      "chatRetentionAction",
+    ]);
     const chatKeys = picked.filter((p) => p.tab === "chat").map((p) => p.key).sort();
     expect(chatKeys).toEqual(
       [
@@ -314,7 +318,16 @@ describe("choice menus", () => {
         "voiceProvider",
       ].sort()
     );
-    expect(new Set(picked.map((p) => p.tab))).toEqual(new Set(["chat", "rag", "providers", "agent"]));
+    expect(new Set(picked.map((p) => p.tab))).toEqual(
+      new Set(["chat", "rag", "providers", "agent", "vault"])
+    );
+  });
+
+  it("shows the expired chats action only when retention days is greater than zero", () => {
+    const offRow = byName("Expired chats", fakeUi({ settings: { chatRetentionDays: 0 } }))!;
+    expect(offRow.visible?.()).toBe(false);
+    const onRow = byName("Expired chats", fakeUi({ settings: { chatRetentionDays: 30 } }))!;
+    expect(onRow.visible?.()).toBe(true);
   });
 
   it("gives each effort level a row in a Chat tab group", () => {

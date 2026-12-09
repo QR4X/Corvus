@@ -120,6 +120,8 @@ const ELEVEN_ICONS: Record<string, string> = {
   eleven_flash_v2_5: "zap",
 };
 
+const RETENTION_DAY_PRESETS = [0, 7, 14, 30, 90, 180, 365] as const;
+
 export function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -752,7 +754,8 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
     ),
   ]);
 
-  group({ tab: "vault" }, {}, [
+  const vault: Place = { tab: "vault" };
+  group(vault, {}, [
     text(
       tr("Chats folder"),
       tr(
@@ -760,6 +763,48 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
       ),
       "chatsPath",
       { aliases: ["folder", "chats", "path"] }
+    ),
+    pickRow(
+      vault,
+      tr("Auto-clean old chats"),
+      null,
+      tr(
+        "Automatically archive or trash chats older than this. Starred chats are always kept."
+      ),
+      "chatRetentionDays",
+      () => {
+        const cur = s().chatRetentionDays ?? 0;
+        const days =
+          cur > 0 && !(RETENTION_DAY_PRESETS as readonly number[]).includes(cur)
+            ? [...RETENTION_DAY_PRESETS, cur].sort((a, b) => a - b)
+            : [...RETENTION_DAY_PRESETS];
+        return days.map((d) => ({
+          value: String(d),
+          label:
+            d === 0
+              ? tr("Off (keep forever)")
+              : d === 365
+                ? tr("1 year")
+                : tr("{days} days", { days: d }),
+          icon: d === 0 ? "infinity" : "clock",
+        }));
+      },
+      { aliases: ["retention", "archive", "delete", "cleanup", "expire", "days", "auto"] }
+    ),
+    pickRow(
+      vault,
+      tr("Expired chats"),
+      null,
+      tr("Archive moves old chats to <chats folder>/archive/. Trash uses Obsidian's trash."),
+      "chatRetentionAction",
+      () => [
+        { value: "archive", label: tr("Move to archive folder"), icon: "archive" },
+        { value: "delete", label: tr("Move to trash"), icon: "trash-2" },
+      ],
+      {
+        visible: () => (s().chatRetentionDays ?? 0) > 0,
+        aliases: ["archive", "delete", "trash", "retention", "cleanup"],
+      }
     ),
     text(
       tr("Skills folder"),

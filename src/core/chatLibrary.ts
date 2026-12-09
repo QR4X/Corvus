@@ -1,6 +1,6 @@
 import type { App } from "obsidian";
 import type { CorvusSettings } from "../settings";
-import { listAllChats, type ChatSummary } from "./chatPersistence";
+import { listAllChats, pruneExpiredChats, type ChatSummary } from "./chatPersistence";
 import { chatIndexSignature } from "./chatIndex";
 
 const INDEX_VERSION = 2;
@@ -121,6 +121,29 @@ export class ChatLibrary {
     this.list = this.list.filter((c) => c.id !== id);
     notifyAll(this.listeners, "chats");
     this.scheduleWrite();
+  }
+
+  async pruneExpired(nowMs?: number): Promise<string[]> {
+    const s = this.settings();
+    const pruned = await pruneExpiredChats(this.app, s.chatsPath, {
+      retentionDays: s.chatRetentionDays,
+      action: s.chatRetentionAction,
+      nowMs,
+    });
+    if (pruned.length === 0) return [];
+    const removed = new Set(pruned);
+    const nextUnread = s.unreadChats.filter((id) => !removed.has(id));
+    if (nextUnread.length !== s.unreadChats.length) {
+      s.unreadChats = nextUnread;
+      void this.save();
+      notifyAll(this.unreadListeners, "unread");
+    }
+    if (this.list) {
+      this.list = this.list.filter((c) => !removed.has(c.id));
+      notifyAll(this.listeners, "chats");
+      this.scheduleWrite();
+    }
+    return pruned;
   }
 
   dispose(): void {
