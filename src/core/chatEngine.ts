@@ -1,8 +1,7 @@
 import { useChatStore } from "../store/chat";
 import { isAbortError } from "../providers/abort";
 import { createDeltaBatcher } from "./deltaBatcher";
-import type { getProvider } from "../providers";
-import { missingCredentialError, describeProviderError } from "./helpers";
+import { describeProviderError } from "./helpers";
 import { resolveEffortConfig, effortToMaxTokensSmart, isEffortLevel } from "./effort";
 import { resolveMaxTokens } from "../providers/paramPolicy";
 import { responseIssue } from "../providers/base";
@@ -12,53 +11,35 @@ import {
   buildChatSystemPrompt,
   storeMessagesToProvider,
 } from "../agent/conversation";
-import type { Translations } from "../i18n/en-us";
 import type {
   MessageAttachment,
   NoteAttachment,
   ProviderMessage,
 } from "../providers/base";
-import type CorvusPlugin from "../main";
 import { fetchVaultContext } from "./vaultLookup";
 import { loadAgentMd } from "./agentMd";
+import {
+  reportMissingCredential,
+  runAgentTurn,
+  type EngineCtx,
+} from "./agentTurn";
 
-interface AbortRef {
-  current: AbortController | null;
-}
-
-export interface EngineCtx {
-  plugin: CorvusPlugin;
-  t: Translations;
-  abortRef: AbortRef;
-  activeProviderId: string;
-  activeProvider: ReturnType<typeof getProvider>;
-  activeModel: string;
-
-  useVault: boolean;
-  apiKeyFor: (providerId: string) => string;
-  effort: string;
-
-  resolveStyleInstruction: () => string;
-}
-
-export function reportMissingCredential(ctx: EngineCtx): boolean {
-  const { t, activeProviderId, activeProvider, apiKeyFor } = ctx;
-  const missing = missingCredentialError(activeProviderId, apiKeyFor(activeProviderId), t, activeProvider.name);
-  if (!missing) return false;
-  useChatStore.getState().addMessage({
-    type: "ai-response",
-    content: `${t.ai.errorPrefix} ${missing}`,
-    isError: true,
-    errorCode: "no-key",
-  });
-  return true;
-}
+export { reportMissingCredential, type EngineCtx };
 
 export async function streamReply(
   ctx: EngineCtx,
   userText: string,
   userAttachments?: MessageAttachment[]
 ): Promise<void> {
+  if (ctx.plugin.settings.agentWeb !== false && ctx.activeProvider.supportsTools) {
+    await runAgentTurn(
+      { ...ctx, agentApproveAllRef: { current: false } },
+      userText,
+      userAttachments,
+      { webOnly: true }
+    );
+    return;
+  }
   const {
     plugin,
     t,

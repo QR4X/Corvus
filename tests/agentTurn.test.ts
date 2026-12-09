@@ -235,6 +235,60 @@ describe("Chat uses the same response diagnostics", () => {
   });
 });
 
+describe("Chat web tools", () => {
+  it("exposes only web tools, executes web_search after approval, and blocks vault calls", async () => {
+    vi.spyOn(ConfirmationModal.prototype, "openAndWait").mockResolvedValue({ approved: true, approveAll: false });
+    const search = vi.spyOn(TOOL_REGISTRY, "web_search").mockResolvedValue("1. Result\n   https://example.com");
+    const vaultSearch = vi.spyOn(TOOL_REGISTRY, "vault_search").mockResolvedValue("secret note");
+    const p = provider([
+      {
+        content: "",
+        toolCalls: [
+          { id: "web-1", name: "web_search", arguments: { query: "obsidian news" } },
+          { id: "vault-1", name: "vault_search", arguments: { query: "private" } },
+        ],
+      },
+      { content: "Found it on example.com" },
+    ]);
+    await streamReply(context(p), "Latest obsidian news?");
+
+    const firstReq = vi.mocked(p.streamChat).mock.calls[0][0];
+    expect(firstReq.tools?.map((tool) => tool.name)).toEqual(["web_search", "web_fetch"]);
+    expect(firstReq.messages[0].content).toContain("web_search");
+    expect(firstReq.messages[0].content).not.toContain("vault_search");
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(vaultSearch).not.toHaveBeenCalled();
+    expect(useChatStore.getState().messages.at(-1)).toMatchObject({
+      content: "Found it on example.com",
+      agentSteps: expect.arrayContaining([
+        expect.objectContaining({ id: "web-1", name: "web_search", ok: true }),
+        expect.objectContaining({ id: "vault-1", name: "vault_search", ok: false }),
+      ]),
+    });
+  });
+
+  it("omits web_search when Tavily key is missing but keeps web_fetch", async () => {
+    const p = provider([{ content: "Direct reply" }]);
+    const ctx = context(p);
+    ctx.plugin.settings.tavilyApiKey = "";
+    await streamReply(ctx, "Read https://example.com");
+    expect(vi.mocked(p.streamChat).mock.calls[0][0].tools?.map((tool) => tool.name)).toEqual(["web_fetch"]);
+  });
+
+  it.each([
+    ["web access disabled", { agentWeb: false, supportsTools: true }],
+    ["provider without tools", { agentWeb: true, supportsTools: false }],
+  ] as const)("falls back to plain chat without error when %s", async (_label, cfg) => {
+    const p = provider([{ content: "Plain reply" }]);
+    p.supportsTools = cfg.supportsTools;
+    const ctx = context(p);
+    ctx.plugin.settings.agentWeb = cfg.agentWeb;
+    await streamReply(ctx, "Hello");
+    expect(vi.mocked(p.streamChat).mock.calls[0][0].tools).toBeUndefined();
+    expect(useChatStore.getState().messages.at(-1)).toMatchObject({ content: "Plain reply" });
+  });
+});
+
 describe("missing credential", () => {
   it.each([
     ["agent", (ctx: AgentCtx) => runAgentTurn(ctx, "Hi")],

@@ -2,14 +2,20 @@ import { useChatStore } from "../store/chat";
 import { isAbortError } from "../providers/abort";
 import { createDeltaBatcher } from "./deltaBatcher";
 import {
+  missingCredentialError,
   describeProviderError,
   agentActivitySpec,
   summarizeToolResult,
 } from "./helpers";
+import type { getProvider } from "../providers";
+import type { Translations } from "../i18n/en-us";
+import type CorvusPlugin from "../main";
 import { resolveEffortConfig, effortToMaxTokensSmart, isEffortLevel } from "./effort";
 import { getContextWindow } from "./contextWindows";
 import {
+  attachedNotesSection,
   buildAgentSystemPrompt,
+  buildChatSystemPrompt,
   storeMessagesToProvider,
 } from "../agent/conversation";
 import { decideToolGate } from "../agent/permissions";
@@ -22,12 +28,43 @@ import {
   isLooping,
   trimSignatures,
 } from "../agent/loopDetection";
-import type { MessageAttachment, ProviderMessage } from "../providers/base";
+import type { MessageAttachment, NoteAttachment, ProviderMessage } from "../providers/base";
 import { responseIssue } from "../providers/base";
 import type { AIToolStep, PermissionLevel } from "../agent/types";
 import { loadAgentMd } from "./agentMd";
-import { reportMissingCredential, type EngineCtx } from "./chatEngine";
 import { fetchVaultContext } from "./vaultLookup";
+
+interface AbortRef {
+  current: AbortController | null;
+}
+
+export interface EngineCtx {
+  plugin: CorvusPlugin;
+  t: Translations;
+  abortRef: AbortRef;
+  activeProviderId: string;
+  activeProvider: ReturnType<typeof getProvider>;
+  activeModel: string;
+
+  useVault: boolean;
+  apiKeyFor: (providerId: string) => string;
+  effort: string;
+
+  resolveStyleInstruction: () => string;
+}
+
+export function reportMissingCredential(ctx: EngineCtx): boolean {
+  const { t, activeProviderId, activeProvider, apiKeyFor } = ctx;
+  const missing = missingCredentialError(activeProviderId, apiKeyFor(activeProviderId), t, activeProvider.name);
+  if (!missing) return false;
+  useChatStore.getState().addMessage({
+    type: "ai-response",
+    content: `${t.ai.errorPrefix} ${missing}`,
+    isError: true,
+    errorCode: "no-key",
+  });
+  return true;
+}
 
 export interface AgentCtx extends EngineCtx {
 
@@ -39,7 +76,8 @@ const UNAVAILABLE_TOOLS = new Set(["generate_image"]);
 export async function runAgentTurn(
   ctx: AgentCtx,
   userText: string,
-  userAttachments?: MessageAttachment[]
+  userAttachments?: MessageAttachment[],
+  options?: { webOnly?: boolean }
 ): Promise<void> {
   const {
     plugin,
@@ -76,6 +114,8 @@ export async function runAgentTurn(
     return;
   }
 
+  const webOnly = options?.webOnly === true;
+  const thinkingText = webOnly ? t.ai.thinking : t.agent.thinking;
   setLoading(true);
   const commentId = addMessage({
     type: "ai-comment",
@@ -84,8 +124,8 @@ export async function runAgentTurn(
       phase: "pending",
       iconPending: "sparkles",
       iconDone: "check",
-      pendingText: t.agent.thinking,
-      doneText: t.agent.thinking,
+      pendingText: thinkingText,
+      doneText: thinkingText,
     },
   });
 
@@ -114,24 +154,55 @@ export async function runAgentTurn(
   const tavily = (plugin.settings.tavilyApiKey ?? "").trim();
   const isToolUnavailable = (toolName: string) =>
     UNAVAILABLE_TOOLS.has(toolName) ||
+    (webOnly && !getToolDefinition(toolName)?.network) ||
     ((toolName === "web_search" || toolName === "web_fetch") && !webEnabled) ||
     (toolName === "web_search" && !tavily);
+
+  const tools = TOOL_DEFINITIONS.filter((td) => !isToolUnavailable(td.name)).map((td) => ({
+    name: td.name,
+    description: td.description,
+    parameters: td.parameters,
+  }));
 
   const agentMdBlock = await loadAgentMd(
     plugin.app,
     plugin.settings.agentInstructionsPath
   );
 
+  let systemContent: string;
+  if (webOnly) {
+    let noteContextBlock = "";
+    if (userAttachments) {
+      const noteAtts = userAttachments.filter(
+        (a): a is NoteAttachment => a.type === "note"
+      );
+      noteContextBlock = attachedNotesSection(noteAtts);
+    }
+    systemContent =
+      buildChatSystemPrompt({
+        persona: useChatStore.getState().sessionPersona,
+        base: t.systemPrompt.base,
+        vaultSuffix: t.systemPrompt.vaultQaSuffix,
+        vaultBlock: vaultContextBlock,
+        noteBlock: noteContextBlock,
+        instructions: useChatStore.getState().sessionInstructions,
+        styleInstruction: ctx.resolveStyleInstruction(),
+        agentMd: agentMdBlock,
+      }) + (tools.length > 0 ? t.agent.webPrompt : "");
+  } else {
+    systemContent = buildAgentSystemPrompt(
+      useChatStore.getState().sessionPersona,
+      t.agent.systemPrompt + (webEnabled ? t.agent.webPrompt : ""),
+      { suffix: t.systemPrompt.vaultQaSuffix, block: vaultContextBlock },
+      useChatStore.getState().sessionInstructions,
+      agentMdBlock
+    );
+  }
+
   const history: ProviderMessage[] = [
     {
       role: "system",
-      content: buildAgentSystemPrompt(
-        useChatStore.getState().sessionPersona,
-        t.agent.systemPrompt + (webEnabled ? t.agent.webPrompt : ""),
-        { suffix: t.systemPrompt.vaultQaSuffix, block: vaultContextBlock },
-        useChatStore.getState().sessionInstructions,
-        agentMdBlock
-      ),
+      content: systemContent,
     },
 
     ...storeMessagesToProvider(
@@ -140,12 +211,6 @@ export async function runAgentTurn(
       true
     ),
   ];
-
-  const tools = TOOL_DEFINITIONS.filter((td) => !isToolUnavailable(td.name)).map((td) => ({
-    name: td.name,
-    description: td.description,
-    parameters: td.parameters,
-  }));
 
   const apiKey = apiKeyFor(activeProviderId);
 
@@ -328,7 +393,9 @@ export async function runAgentTurn(
       }> = [];
       for (const call of response.toolCalls) {
         if (isToolUnavailable(call.name)) {
-          const resultText = `Tool "${call.name}" is not available in this build. Do NOT retry — tell the user.`;
+          const resultText = webOnly
+            ? `Tool "${call.name}" is not available in chat mode. Do NOT retry — tell the user.`
+            : `Tool "${call.name}" is not available in this build. Do NOT retry — tell the user.`;
           addMessage({
             type: "ai-comment",
             content: "",
@@ -603,7 +670,9 @@ export async function runAgentTurn(
             "⚠️ You repeated the exact same tool call several times. " +
             "This means your current approach is not working. " +
             "STOP repeating, RECONSIDER your strategy (maybe you need " +
-            "additional information — try vault_list/vault_read on another path) " +
+            (webOnly
+              ? "additional information — try a different query or URL) "
+              : "additional information — try vault_list/vault_read on another path) ") +
             "OR ask the user to clarify. Do not repeat the same call.",
         });
         addMessage({
