@@ -8346,6 +8346,22 @@ body.is-mobile .corvus-root .corvus-sheet-body {
   justify-content: center;
 }
 
+.corvus-root button.corvus-mode-tag.is-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  margin-left: -5px;
+  border-radius: var(--corvus-r-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.corvus-root button.corvus-mode-tag.is-switcher:hover {
+  background-color: var(--corvus-hover);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .corvus-root .corvus-msg,
   .corvus-root .corvus-skill-detail,
