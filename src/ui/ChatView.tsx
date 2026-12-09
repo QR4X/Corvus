@@ -64,6 +64,7 @@ import {
 import { getModelCapabilities } from "../providers/modelCapabilities";
 import { getTranscriptionCredential } from "../providers/transcribe";
 import { ConfirmModal, PromptModal, openPluginSettings } from "./modals";
+import { openActions } from "./menu";
 import { VoiceDock } from "./VoiceBar";
 import {
   Sheet,
@@ -841,10 +842,26 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
               : tr(moduleFabLabel(cfg.mode))}
           </span>
           <span className="corvus-topbar-meta">
-            <span className={`corvus-mode-tag is-${cfg.mode}`}>
+            <button
+              type="button"
+              className={`corvus-mode-tag is-${cfg.mode} is-switcher`}
+              aria-label={tr("Chat mode")}
+              onClick={(e) =>
+                openActions(
+                  e,
+                  CHAT_MODES.map((m) => ({
+                    label: tr(MODULES[m].label),
+                    icon: MODULES[m].icon,
+                    checked: cfg.mode === m,
+                    run: () => session.setMode(m),
+                  }))
+                )
+              }
+            >
               <Icon name={MODULES[cfg.mode].icon} size={11} />
               <span>{tr(MODULES[cfg.mode].short)}</span>
-            </span>
+              <Icon name="chevron-down" size={11} />
+            </button>
             {cfg.model && <span className="corvus-topbar-model"> · {cfg.model}</span>}
           </span>
         </div>
@@ -982,42 +999,6 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
           >
             <div className="corvus-swap-row">
             <div className="corvus-input">
-              <div className="corvus-composer-mode">
-                <div
-                  className="corvus-composer-mode-pills"
-                  role="radiogroup"
-                  aria-label={tr("Chat mode")}
-                >
-                  {CHAT_MODES.map((m) => {
-                    const active = cfg.mode === m;
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        className={
-                          active
-                            ? "corvus-composer-mode-btn is-active"
-                            : "corvus-composer-mode-btn"
-                        }
-                        onClick={() => session.setMode(m)}
-                        title={tr(MODULES[m].tagline)}
-                      >
-                        <Icon name={MODULES[m].icon} size={13} />
-                        <span>{tr(MODULES[m].short)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <span className="corvus-composer-mode-tagline">
-                  {cfg.mode === "vault-qa"
-                    ? tr("Reads vault")
-                    : cfg.mode === "agent"
-                    ? tr("Edits vault")
-                    : tr("Direct chat")}
-                </span>
-              </div>
               <textarea
                 ref={textareaRef}
                 rows={1}
