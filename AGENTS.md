@@ -11,7 +11,7 @@ edit notes. TypeScript, Preact, Zustand, six LLM providers, user-supplied keys.
 - Typecheck only: `npx tsc -noEmit -skipLibCheck`
 - Fast core tests: `npm run test:fast`
 - All tests: `npm test`
-- One test file: `npx vitest run tests/<name>.test.ts`
+- One test file: `npx vitest run --reporter=dot tests/<name>.test.ts`
 - Watch tests: `npm run test:watch`
 - Lint: `npm run lint`
 - Bundle size report: `npm run size`
@@ -62,7 +62,7 @@ edit notes. TypeScript, Preact, Zustand, six LLM providers, user-supplied keys.
 - Avoid micro-files: add new tests to the matching domain test file instead of creating a new file for 1 to 3 cases.
 - Avoid duplicate branch coverage: before adding a test mirroring a neighbor, verify the production code branches on that difference; use parameterized loops or tables for input matrices.
 - Keep tests fast and offline: never hit real networks or sleep on real timers; pass `{ interval: 5 }` to `vi.waitFor` or use fake timers.
-- Run `npm run test:fast` (or a single file) while iterating; run `npm test` before committing.
+- Two-tier verification: while iterating (WIP fixes, preview checks), run only the targeted test file (`npx vitest run --reporter=dot tests/<name>.test.ts`) or `npm run test:fast` plus `npx tsc -noEmit -skipLibCheck`. Run the full `npm run build`, `npm test`, `npm run lint` gate once before committing or releasing.
 - Every new non-trivial behavior ships with a focused test.
 
 ## Forbidden
@@ -78,6 +78,7 @@ edit notes. TypeScript, Preact, Zustand, six LLM providers, user-supplied keys.
 - The Obsidian API exists only at runtime; tests use `tests/obsidian-stub.ts`.
 - Mobile builds are limited: guard platform-specific browser APIs.
 - `npm run build` runs `tsc` first; a type error fails the build.
+- Worktrees auto-link `node_modules` via `.githooks/post-checkout` (enabled with `git config core.hooksPath .githooks`).
 
 ## PR / commit
 
