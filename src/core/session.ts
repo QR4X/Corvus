@@ -342,7 +342,7 @@ export class ChatSession {
         notifyUser(this.plugin, {
           kind: "finished",
           chatId: finishedChatId,
-          title: useChatStore.getState().currentChatTitle || tr("Reply ready"),
+          title: tr("Reply ready"),
           detail: lastAi && "content" in lastAi ? previewFromText(lastAi.content) : undefined,
         });
       }
@@ -453,7 +453,7 @@ export class ChatSession {
       notifyUser(this.plugin, {
         kind: "finished",
         chatId: chat.id,
-        title: chat.title || tr("Reply ready"),
+        title: tr("Reply ready"),
         detail: previewFromText(last?.content ?? ""),
       });
       this.saveFailureNoticed = false;

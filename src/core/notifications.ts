@@ -1,4 +1,5 @@
 import { Notice, Platform, setIcon, type App } from "obsidian";
+import { tr } from "../i18n/tr";
 import { useChatStore } from "../store/chat";
 
 export type NotifyKind = "question" | "approval" | "finished";
@@ -16,8 +17,7 @@ export interface NotifyHandle {
   dismiss: () => void;
 }
 
-const FINISHED_NOTICE_MS = 8000;
-const DETAIL_MAX = 64;
+const FINISHED_NOTICE_MS = 6000;
 
 const KIND_ICON: Record<NotifyKind, string> = {
   question: "help-circle",
@@ -25,10 +25,10 @@ const KIND_ICON: Record<NotifyKind, string> = {
   finished: "check-circle-2",
 };
 
-function trimDetail(text?: string): string {
-  const clean = (text ?? "").replace(/\s+/g, " ").trim();
-  if (!clean) return "";
-  return clean.length > DETAIL_MAX ? clean.slice(0, DETAIL_MAX - 1) + "…" : clean;
+function defaultLabel(kind: NotifyKind): string {
+  if (kind === "question") return tr("Needs answer");
+  if (kind === "approval") return tr("Needs approval");
+  return tr("Reply ready");
 }
 
 export function isChatVisible(app: App, chatId: string | null): boolean {
@@ -67,12 +67,11 @@ export function notifyUser(
   opts: {
     kind: NotifyKind;
     chatId: string | null;
-    title: string;
+    title?: string;
     detail?: string;
   }
 ): NotifyHandle {
-  const detail = trimDetail(opts.detail);
-  const label = detail || opts.title;
+  const label = opts.title?.trim() || defaultLabel(opts.kind);
   const visible = isChatVisible(plugin.app, opts.chatId);
   const focused = typeof document === "undefined" ? true : document.hasFocus();
 
@@ -89,6 +88,7 @@ export function notifyUser(
     const duration = opts.kind === "finished" ? FINISHED_NOTICE_MS : 0;
     const content = buildNoticeContent(opts.kind, label, openTarget);
     notice = new Notice(content, duration);
+    notice.containerEl?.classList?.add("corvus-notice-box", `is-${opts.kind}`);
   }
 
   if (
@@ -99,7 +99,7 @@ export function notifyUser(
     Notification.permission === "granted"
   ) {
     try {
-      osNote = new Notification(opts.title, detail ? { body: detail } : undefined);
+      osNote = new Notification(label, opts.detail ? { body: opts.detail } : undefined);
       osNote.onclick = () => {
         if (typeof window !== "undefined") window.focus();
         openTarget();

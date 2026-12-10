@@ -106,7 +106,7 @@ describe("notifyUser", () => {
     });
     expect(__noticeInstances).toHaveLength(1);
     expect(__noticeInstances[0].duration).toBe(0);
-    expect(__notices[0]).toBe("Pick A or B");
+    expect(__notices[0]).toBe("Corvus has a question");
     h1.dismiss();
     expect(__noticeInstances[0].hidden).toBe(true);
 
@@ -117,7 +117,7 @@ describe("notifyUser", () => {
       detail: "Done",
     });
     expect(__noticeInstances).toHaveLength(2);
-    expect(__noticeInstances[1].duration).toBe(8000);
+    expect(__noticeInstances[1].duration).toBe(6000);
   });
 
   it("respects notifyInObsidian = false", () => {

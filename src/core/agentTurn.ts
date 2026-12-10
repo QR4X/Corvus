@@ -478,7 +478,7 @@ export async function runAgentTurn(
           const approvalNotice = notifyUser(plugin, {
             kind: "approval",
             chatId: ownerChatId,
-            title: tr("Corvus needs approval"),
+            title: tr("Needs approval"),
             detail: call.name,
           });
           let res;
@@ -561,7 +561,7 @@ export async function runAgentTurn(
             const askNotice = notifyUser(plugin, {
               kind: "question",
               chatId: ownerChatId,
-              title: tr("Corvus has a question"),
+              title: tr("Needs answer"),
               detail: questions[0]?.question,
             });
             let askRes;

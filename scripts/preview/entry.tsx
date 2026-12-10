@@ -620,20 +620,17 @@ async function mountScenario(scenario: ScenarioId): Promise<void> {
     const notice = notifyUser(plugin as never, {
       kind: "question",
       chatId: "ask-demo",
-      title: "Question",
-      detail: "Where should the weekly review note live?",
+      title: "Needs answer",
     });
     const approvalNotice = notifyUser(plugin as never, {
       kind: "approval",
       chatId: "ask-demo",
-      title: "Approval",
-      detail: "vault_create · Weekly Review.md",
+      title: "Needs approval",
     });
     const doneNotice = notifyUser(plugin as never, {
       kind: "finished",
       chatId: "ask-demo",
-      title: "Done",
-      detail: "Weekly review ready",
+      title: "Reply ready",
     });
     st.setCorvusVisible(true);
     const prevCleanup = activeCleanup;
