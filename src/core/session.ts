@@ -28,6 +28,7 @@ import { persistLocalImage } from "./imageStore";
 import { makeId, missingCredentialError } from "./helpers";
 import { streamReply, type EngineCtx } from "./chatEngine";
 import { runAgentTurn } from "./agentTurn";
+import { isChatVisible, notifyUser } from "./notifications";
 import type { NoteAttachment } from "../providers/base";
 import type { Project } from "../projects";
 import { previewFromText } from "./chatPreview";
@@ -319,6 +320,7 @@ export class ChatSession {
       useVault: cfg.vault,
       resolveStyleInstruction: () => "",
     };
+    let aborted = false;
     try {
       if (cfg.mode === "agent") {
         await runAgentTurn(
@@ -330,8 +332,20 @@ export class ChatSession {
         await streamReply(ctx, trimmed, attachments);
       }
     } finally {
-
+      aborted = this.abortRef.current?.signal.aborted === true;
+      const hadBg = useChatStore.getState().background !== null;
+      const finishedChatId = useChatStore.getState().turnChatId ?? useChatStore.getState().currentChatId;
       await this.saveBackgroundRun();
+      if (!hadBg && !aborted && !isChatVisible(this.plugin.app, finishedChatId)) {
+        const msgs = useChatStore.getState().messages;
+        const lastAi = [...msgs].reverse().find((m) => m.type === "ai-response");
+        notifyUser(this.plugin, {
+          kind: "finished",
+          chatId: finishedChatId,
+          title: tr("Reply ready"),
+          detail: lastAi && "content" in lastAi ? previewFromText(lastAi.content) : undefined,
+        });
+      }
       useChatStore.getState().setTurnChatId(null);
       this.emit();
     }
@@ -436,6 +450,12 @@ export class ChatSession {
       });
 
       this.plugin.chats.markUnread(chat.id);
+      notifyUser(this.plugin, {
+        kind: "finished",
+        chatId: chat.id,
+        title: tr("Reply ready"),
+        detail: previewFromText(last?.content ?? ""),
+      });
       this.saveFailureNoticed = false;
     } catch (err) {
       this.reportSaveFailure(err);

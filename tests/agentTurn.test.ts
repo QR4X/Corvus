@@ -3,6 +3,8 @@ import { runAgentTurn, type AgentCtx } from "../src/core/agentTurn";
 import { streamReply } from "../src/core/chatEngine";
 import { useChatStore } from "../src/store/chat";
 import { TOOL_REGISTRY } from "../src/agent/tools";
+import { submitAskAnswers } from "../src/core/askBridge";
+import { __noticeInstances, __notices } from "obsidian";
 import { ConfirmationModal } from "../src/agent/ConfirmationModal";
 import { EN_US } from "../src/i18n/en-us";
 import { storeMessagesToProvider } from "../src/agent/conversation";
@@ -253,8 +255,9 @@ describe("Chat web tools", () => {
     await streamReply(context(p), "Latest obsidian news?");
 
     const firstReq = vi.mocked(p.streamChat).mock.calls[0][0];
-    expect(firstReq.tools?.map((tool) => tool.name)).toEqual(["web_search", "web_fetch"]);
+    expect(firstReq.tools?.map((tool) => tool.name)).toEqual(["web_search", "web_fetch", "ask_user"]);
     expect(firstReq.messages[0].content).toContain("web_search");
+    expect(firstReq.messages[0].content).toContain("ask_user");
     expect(firstReq.messages[0].content).not.toContain("vault_search");
     expect(search).toHaveBeenCalledTimes(1);
     expect(vaultSearch).not.toHaveBeenCalled();
@@ -272,20 +275,62 @@ describe("Chat web tools", () => {
     const ctx = context(p);
     ctx.plugin.settings.tavilyApiKey = "";
     await streamReply(ctx, "Read https://example.com");
-    expect(vi.mocked(p.streamChat).mock.calls[0][0].tools?.map((tool) => tool.name)).toEqual(["web_fetch"]);
+    expect(vi.mocked(p.streamChat).mock.calls[0][0].tools?.map((tool) => tool.name)).toEqual(["web_fetch", "ask_user"]);
   });
 
   it.each([
-    ["web access disabled", { agentWeb: false, supportsTools: true }],
-    ["provider without tools", { agentWeb: true, supportsTools: false }],
+    ["web and ask disabled", { agentWeb: false, agentAskUser: false, supportsTools: true }],
+    ["provider without tools", { agentWeb: true, agentAskUser: true, supportsTools: false }],
   ] as const)("falls back to plain chat without error when %s", async (_label, cfg) => {
     const p = provider([{ content: "Plain reply" }]);
     p.supportsTools = cfg.supportsTools;
     const ctx = context(p);
     ctx.plugin.settings.agentWeb = cfg.agentWeb;
+    ctx.plugin.settings.agentAskUser = cfg.agentAskUser;
     await streamReply(ctx, "Hello");
     expect(vi.mocked(p.streamChat).mock.calls[0][0].tools).toBeUndefined();
     expect(useChatStore.getState().messages.at(-1)).toMatchObject({ content: "Plain reply" });
+  });
+
+  it("pauses for ask_user, notifies when hidden, dismisses notice on answer, and resumes turn", async () => {
+    __notices.length = 0;
+    __noticeInstances.length = 0;
+    useChatStore.setState({ corvusVisible: false, currentChatId: "c-ask" });
+    const p = provider([
+      {
+        content: "",
+        toolCalls: [
+          {
+            id: "ask-1",
+            name: "ask_user",
+            arguments: { questions: [{ question: "Which tone?", options: ["Short", "Detailed"] }] },
+          },
+        ],
+      },
+      { content: "Here is the short summary." },
+    ]);
+    const ctx = context(p);
+    ctx.plugin.settings.agentWeb = false;
+    ctx.plugin.settings.agentAskUser = true;
+    ctx.plugin.settings.notifyInObsidian = true;
+    ctx.plugin.openChatFromNotice = async () => {};
+
+    const turnPromise = streamReply(ctx, "Summarize my plan");
+    await vi.waitFor(() => expect(useChatStore.getState().pendingAsk).not.toBeNull(), { interval: 5 });
+    expect(__noticeInstances).toHaveLength(1);
+    expect(__noticeInstances[0].duration).toBe(0);
+
+    const askId = useChatStore.getState().pendingAsk!.id;
+    submitAskAnswers(askId, [{ question: "Which tone?", selected: ["Short"], customText: "" }]);
+    await turnPromise;
+
+    expect(__noticeInstances[0].hidden).toBe(true);
+    expect(useChatStore.getState().messages.at(-1)).toMatchObject({
+      content: "Here is the short summary.",
+      agentSteps: [expect.objectContaining({ id: "ask-1", name: "ask_user", ok: true })],
+    });
+    const secondReq = vi.mocked(p.streamChat).mock.calls[1][0];
+    expect(secondReq.messages.some((m) => m.role === "tool" && String(m.content).includes("A: Short"))).toBe(true);
   });
 });
 

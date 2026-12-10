@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS, type CorvusSettings } from "../../src/settings";
 import { SCENARIOS } from "./scenariosMeta.mjs";
 
 export { SCENARIOS };
-export type ScenarioId = "dashboard" | "empty" | "thread" | "settings" | "confirm";
+export type ScenarioId = "dashboard" | "empty" | "thread" | "settings" | "confirm" | "ask";
 
 export function isScenarioId(v: string | null | undefined): v is ScenarioId {
   return SCENARIOS.some((s) => s.id === v);

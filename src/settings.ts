@@ -129,6 +129,12 @@ export interface CorvusSettings {
 
   agentWeb: boolean;
 
+  agentAskUser: boolean;
+
+  notifyInObsidian: boolean;
+
+  notifyDesktopOs: boolean;
+
   tavilyApiKey: string;
 
   mobileFullscreen: boolean;
@@ -239,6 +245,9 @@ export const DEFAULT_SETTINGS: CorvusSettings = {
   agentInstructionsPath: "",
   agentDiffApproval: true,
   agentWeb: true,
+  agentAskUser: true,
+  notifyInObsidian: true,
+  notifyDesktopOs: false,
   tavilyApiKey: "",
   mobileFullscreen: false,
 

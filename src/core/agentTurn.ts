@@ -22,7 +22,15 @@ import { decideToolGate } from "../agent/permissions";
 import { snapshotBefore, deleteGoesToTrash, buildUndo, registerUndo } from "../agent/undo";
 import { ConfirmationModal } from "../agent/ConfirmationModal";
 import { TOOL_REGISTRY, isTransientError } from "../agent/tools";
-import { TOOL_DEFINITIONS, getToolDefinition } from "../agent/toolSchemas";
+import {
+  TOOL_DEFINITIONS,
+  formatAskResult,
+  getToolDefinition,
+  parseAskQuestions,
+} from "../agent/toolSchemas";
+import { requestUserAnswers } from "./askBridge";
+import { notifyUser } from "./notifications";
+import { tr } from "../i18n/tr";
 import {
   makeCallSignature,
   isLooping,
@@ -77,7 +85,7 @@ export async function runAgentTurn(
   ctx: AgentCtx,
   userText: string,
   userAttachments?: MessageAttachment[],
-  options?: { webOnly?: boolean }
+  options?: { webOnly?: boolean; chatOnly?: boolean }
 ): Promise<void> {
   const {
     plugin,
@@ -114,8 +122,8 @@ export async function runAgentTurn(
     return;
   }
 
-  const webOnly = options?.webOnly === true;
-  const thinkingText = webOnly ? t.ai.thinking : t.agent.thinking;
+  const chatOnly = options?.chatOnly === true || options?.webOnly === true;
+  const thinkingText = chatOnly ? t.ai.thinking : t.agent.thinking;
   setLoading(true);
   const commentId = addMessage({
     type: "ai-comment",
@@ -151,18 +159,25 @@ export async function runAgentTurn(
     : "";
 
   const webEnabled = plugin.settings.agentWeb !== false;
+  const askEnabled = plugin.settings.agentAskUser !== false;
   const tavily = (plugin.settings.tavilyApiKey ?? "").trim();
-  const isToolUnavailable = (toolName: string) =>
-    UNAVAILABLE_TOOLS.has(toolName) ||
-    (webOnly && !getToolDefinition(toolName)?.network) ||
-    ((toolName === "web_search" || toolName === "web_fetch") && !webEnabled) ||
-    (toolName === "web_search" && !tavily);
+  const isToolUnavailable = (toolName: string) => {
+    if (UNAVAILABLE_TOOLS.has(toolName)) return true;
+    const def = getToolDefinition(toolName);
+    if (toolName === "ask_user" && !askEnabled) return true;
+    if (chatOnly && !def?.network && !def?.interactive) return true;
+    if ((toolName === "web_search" || toolName === "web_fetch") && !webEnabled) return true;
+    if (toolName === "web_search" && !tavily) return true;
+    return false;
+  };
 
   const tools = TOOL_DEFINITIONS.filter((td) => !isToolUnavailable(td.name)).map((td) => ({
     name: td.name,
     description: td.description,
     parameters: td.parameters,
   }));
+  const hasWebTools = tools.some((td) => td.name === "web_search" || td.name === "web_fetch");
+  const hasAskTool = tools.some((td) => td.name === "ask_user");
 
   const agentMdBlock = await loadAgentMd(
     plugin.app,
@@ -170,7 +185,7 @@ export async function runAgentTurn(
   );
 
   let systemContent: string;
-  if (webOnly) {
+  if (chatOnly) {
     let noteContextBlock = "";
     if (userAttachments) {
       const noteAtts = userAttachments.filter(
@@ -188,11 +203,15 @@ export async function runAgentTurn(
         instructions: useChatStore.getState().sessionInstructions,
         styleInstruction: ctx.resolveStyleInstruction(),
         agentMd: agentMdBlock,
-      }) + (tools.length > 0 ? t.agent.webPrompt : "");
+      }) +
+      (hasWebTools ? t.agent.webPrompt : "") +
+      (hasAskTool ? t.agent.askPrompt : "");
   } else {
     systemContent = buildAgentSystemPrompt(
       useChatStore.getState().sessionPersona,
-      t.agent.systemPrompt + (webEnabled ? t.agent.webPrompt : ""),
+      t.agent.systemPrompt +
+        (hasWebTools ? t.agent.webPrompt : "") +
+        (hasAskTool ? t.agent.askPrompt : ""),
       { suffix: t.systemPrompt.vaultQaSuffix, block: vaultContextBlock },
       useChatStore.getState().sessionInstructions,
       agentMdBlock
@@ -393,7 +412,7 @@ export async function runAgentTurn(
       }> = [];
       for (const call of response.toolCalls) {
         if (isToolUnavailable(call.name)) {
-          const resultText = webOnly
+          const resultText = chatOnly
             ? `Tool "${call.name}" is not available in chat mode. Do NOT retry — tell the user.`
             : `Tool "${call.name}" is not available in this build. Do NOT retry — tell the user.`;
           addMessage({
@@ -456,10 +475,17 @@ export async function runAgentTurn(
             useChatStore.getState().background?.chatId ??
             useChatStore.getState().currentChatId;
           useChatStore.getState().setWaitingChatId(ownerChatId);
+          const approvalNotice = notifyUser(plugin, {
+            kind: "approval",
+            chatId: ownerChatId,
+            title: tr("Needs approval"),
+            detail: call.name,
+          });
           let res;
           try {
             res = await modal.openAndWait();
           } finally {
+            approvalNotice.dismiss();
             useChatStore.getState().setWaitingChatId(null);
           }
           approved = res.approved;
@@ -525,6 +551,62 @@ export async function runAgentTurn(
             meta: "",
             ok: false,
           };
+        }
+        if (call.name === "ask_user") {
+          try {
+            const questions = parseAskQuestions(call.arguments);
+            const ownerChatId =
+              useChatStore.getState().background?.chatId ??
+              useChatStore.getState().currentChatId;
+            const askNotice = notifyUser(plugin, {
+              kind: "question",
+              chatId: ownerChatId,
+              title: tr("Needs answer"),
+              detail: questions[0]?.question,
+            });
+            let askRes;
+            try {
+              askRes = await requestUserAnswers(ownerChatId, questions, controller.signal);
+            } finally {
+              askNotice.dismiss();
+            }
+            const formatted = formatAskResult(askRes);
+            if (askRes.status === "answered") {
+              updateActivity(activityId, { phase: "done", detail: formatted });
+              return {
+                callId: call.id,
+                content: formatted,
+                activityId,
+                spec,
+                meta: "",
+                ok: true,
+              };
+            }
+            updateActivity(activityId, {
+              phase: "failed",
+              iconFailed: askRes.reason === "aborted" ? "circle-stop" : "skip-forward",
+              failedText: askRes.reason === "aborted" ? t.ai.interrupted : spec.failedText,
+            });
+            return {
+              callId: call.id,
+              content: formatted,
+              activityId,
+              spec,
+              meta: "",
+              ok: false,
+            };
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : t.ai.unknownError;
+            updateActivity(activityId, { phase: "failed", iconFailed: "x-circle", failedText: spec.failedText }, msg);
+            return {
+              callId: call.id,
+              content: `ERROR: ${msg}. Do NOT repeat this same call. Fix args or ask in text.`,
+              activityId,
+              spec,
+              meta: "",
+              ok: false,
+            };
+          }
         }
         const executor = TOOL_REGISTRY[call.name];
 
@@ -602,12 +684,14 @@ export async function runAgentTurn(
         };
       };
 
-      let results: CallResult[];
-      if (effortCfg.parallelToolCalls && preparedCalls.length > 1) {
+      const indexed = preparedCalls.map((prep, idx) => ({ prep, idx }));
+      const standardItems = indexed.filter((item) => !item.prep.def?.interactive);
+      const interactiveItems = indexed.filter((item) => item.prep.def?.interactive === true);
+      const results = new Array<CallResult>(preparedCalls.length);
 
-        const indexed = preparedCalls.map((prep, idx) => ({ prep, idx }));
-        const groups = new Map<string, typeof indexed>();
-        for (const item of indexed) {
+      if (effortCfg.parallelToolCalls && standardItems.length > 1) {
+        const groups = new Map<string, typeof standardItems>();
+        for (const item of standardItems) {
           const a = item.prep.call.arguments;
           const writeKey = [a.path, a.from, a.to]
             .filter((v) => typeof v === "string" && v)
@@ -618,7 +702,6 @@ export async function runAgentTurn(
           if (bucket) bucket.push(item);
           else groups.set(key, [item]);
         }
-        results = new Array<CallResult>(preparedCalls.length);
         await Promise.all(
           [...groups.values()].map(async (bucket) => {
             for (const { prep, idx } of bucket) {
@@ -627,10 +710,12 @@ export async function runAgentTurn(
           })
         );
       } else {
-        results = [];
-        for (const prep of preparedCalls) {
-          results.push(await execCall(prep));
+        for (const { prep, idx } of standardItems) {
+          results[idx] = await execCall(prep);
         }
+      }
+      for (const { prep, idx } of interactiveItems) {
+        results[idx] = await execCall(prep);
       }
       for (const r of results) {
         history.push({
@@ -670,7 +755,7 @@ export async function runAgentTurn(
             "⚠️ You repeated the exact same tool call several times. " +
             "This means your current approach is not working. " +
             "STOP repeating, RECONSIDER your strategy (maybe you need " +
-            (webOnly
+            (chatOnly
               ? "additional information — try a different query or URL) "
               : "additional information — try vault_list/vault_read on another path) ") +
             "OR ask the user to clarify. Do not repeat the same call.",

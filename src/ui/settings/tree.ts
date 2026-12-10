@@ -453,6 +453,8 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
         })),
       { aliases: ["effort", "reasoning"] }
     ),
+    toggle(tr("Obsidian notifications"), tr("Alert when Corvus needs input or finishes in the background."), "notifyInObsidian", { aliases: ["notify", "notice", "alerts"] }),
+    toggle(tr("Desktop OS notifications"), tr("Also show a system notification when Obsidian is unfocused."), "notifyDesktopOs", { visible: () => !ui.isMobile, aliases: ["notify", "os", "system", "alerts"] }),
   ]);
 
   group(
@@ -896,6 +898,7 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
       "agentInstructionsPath",
       { aliases: ["agent.md", "claude.md", "instructions", "rules"] }
     ),
+    toggle(tr("Ask clarifying questions"), tr("Lets the AI pause and ask when a request is unclear."), "agentAskUser", { aliases: ["ask", "question", "clarify"] }),
     toggle(
       tr("Web access"),
       tr(

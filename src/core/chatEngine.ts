@@ -31,12 +31,14 @@ export async function streamReply(
   userText: string,
   userAttachments?: MessageAttachment[]
 ): Promise<void> {
-  if (ctx.plugin.settings.agentWeb !== false && ctx.activeProvider.supportsTools) {
+  const webEnabled = ctx.plugin.settings.agentWeb !== false;
+  const askEnabled = ctx.plugin.settings.agentAskUser !== false;
+  if ((webEnabled || askEnabled) && ctx.activeProvider.supportsTools) {
     await runAgentTurn(
       { ...ctx, agentApproveAllRef: { current: false } },
       userText,
       userAttachments,
-      { webOnly: true }
+      { chatOnly: true }
     );
     return;
   }

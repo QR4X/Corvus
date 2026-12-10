@@ -57,6 +57,7 @@ describe("preview scenarios and settings", () => {
       "thread",
       "settings",
       "confirm",
+      "ask",
     ]);
     expect(isScenarioId("dashboard")).toBe(true);
     expect(isScenarioId("unknown")).toBe(false);

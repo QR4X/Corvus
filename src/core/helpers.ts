@@ -128,6 +128,14 @@ export function agentActivitySpec(
         failedText: tr("Failed on {host}", site),
       };
     }
+    case "ask_user":
+      return {
+        iconPending: "help-circle",
+        iconDone: "check-circle-2",
+        pendingText: tr("Waiting for your answer…"),
+        doneText: tr("Answered"),
+        failedText: tr("Skipped question"),
+      };
     default:
       return {
         iconPending: "wrench",

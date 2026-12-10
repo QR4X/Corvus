@@ -27,6 +27,14 @@ export interface ToolContext {
   web?: { tavilyApiKey: string };
 }
 
+export interface ToolParamSchema {
+  type: "string" | "number" | "boolean" | "array" | "object";
+  description: string;
+  items?: ToolParamSchema;
+  properties?: Record<string, ToolParamSchema>;
+  required?: string[];
+}
+
 export interface ToolDefinition {
 
   name: string;
@@ -35,14 +43,7 @@ export interface ToolDefinition {
 
   parameters: {
     type: "object";
-    properties: Record<
-      string,
-      {
-        type: "string" | "number" | "boolean" | "array" | "object";
-        description: string;
-        items?: { type: string };
-      }
-    >;
+    properties: Record<string, ToolParamSchema>;
     required: string[];
   };
 
@@ -51,7 +52,25 @@ export interface ToolDefinition {
   irreversible?: boolean;
 
   network?: boolean;
+
+  interactive?: boolean;
 }
+
+export interface AskQuestion {
+  question: string;
+  options?: string[];
+  multiSelect?: boolean;
+}
+
+export interface AskAnswer {
+  question: string;
+  selected: string[];
+  customText: string;
+}
+
+export type AskUserResult =
+  | { status: "answered"; answers: AskAnswer[] }
+  | { status: "cancelled"; reason: "user" | "aborted" | "closed" };
 
 export interface ToolCall {
 

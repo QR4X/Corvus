@@ -68,6 +68,7 @@ import { MessageRow, Pill } from "./chat/MessageRow";
 import { useChatScroll } from "./chat/useChatScroll";
 import { EffortSheet, ModelSheet } from "./chat/ModelSheet";
 import { PlusSheet } from "./chat/PlusSheet";
+import { AskUserCard } from "./chat/AskUserCard";
 
 import { FAVORITE_LIMIT } from "./SettingsTab";
 import { asText } from "../core/text";
@@ -727,6 +728,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
             </div>
           )}
 
+          <AskUserCard />
           <div
             className="corvus-swap"
             data-mode={voice.state !== "idle" || arming ? "voice" : "text"}

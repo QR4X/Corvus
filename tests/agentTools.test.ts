@@ -1,6 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { TFile, TFolder } from "obsidian";
-import { TOOL_DEFINITIONS, getToolDefinition } from "../src/agent/toolSchemas";
+import {
+  TOOL_DEFINITIONS,
+  formatAskResult,
+  getToolDefinition,
+  parseAskQuestions,
+} from "../src/agent/toolSchemas";
+import {
+  cancelAsk,
+  clearPendingAsk,
+  requestUserAnswers,
+  submitAskAnswers,
+} from "../src/core/askBridge";
+import { useChatStore } from "../src/store/chat";
 import {
   toolVaultRead,
   toolVaultCreate,
@@ -337,5 +349,70 @@ describe("generate_image tool", () => {
     };
     expect(params.properties.prompt).toBeTruthy();
     expect(params.required).toContain("prompt");
+  });
+});
+
+describe("ask_user schema and askBridge", () => {
+  it("registers ask_user as interactive and non-destructive", () => {
+    const def = getToolDefinition("ask_user");
+    expect(def?.interactive).toBe(true);
+    expect(def?.destructive).toBe(false);
+    expect(def?.parameters.required).toContain("questions");
+  });
+
+  it("parses and caps questions and options and rejects empty input", () => {
+    const qs = parseAskQuestions({
+      questions: [
+        { question: "  Scope? ", options: ["A", "", "B", "C", "D", "E", "F", "G"], multiSelect: true },
+        { question: "Format?" },
+        { question: "Third?" },
+        { question: "Fourth ignored" },
+      ],
+    });
+    expect(qs).toHaveLength(3);
+    expect(qs[0]).toEqual({
+      question: "Scope?",
+      options: ["A", "B", "C", "D", "E", "F"],
+      multiSelect: true,
+    });
+    expect(qs[1]).toEqual({ question: "Format?" });
+    expect(() => parseAskQuestions({ questions: [] })).toThrow();
+    expect(() => parseAskQuestions({ questions: [{ question: "  " }] })).toThrow();
+  });
+
+  it("formats answered and cancelled results", () => {
+    expect(
+      formatAskResult({
+        status: "answered",
+        answers: [{ question: "Scope?", selected: ["A"], customText: "plus tests" }],
+      })
+    ).toBe("Q: Scope?\nA: A, plus tests");
+    expect(formatAskResult({ status: "cancelled", reason: "user" })).toMatch(/skipped/i);
+    expect(formatAskResult({ status: "cancelled", reason: "aborted" })).toMatch(/interrupted/i);
+  });
+
+  it("resolves on submit, cancel, and abort while clearing store state", async () => {
+    clearPendingAsk();
+    const p1 = requestUserAnswers("chat-1", [{ question: "Pick one?", options: ["X", "Y"] }]);
+    const ask1 = useChatStore.getState().pendingAsk;
+    expect(ask1?.chatId).toBe("chat-1");
+    expect(useChatStore.getState().waitingChatId).toBe("chat-1");
+    submitAskAnswers(ask1!.id, [{ question: "Pick one?", selected: ["X"], customText: "" }]);
+    expect(await p1).toEqual({
+      status: "answered",
+      answers: [{ question: "Pick one?", selected: ["X"], customText: "" }],
+    });
+    expect(useChatStore.getState().pendingAsk).toBeNull();
+    expect(useChatStore.getState().waitingChatId).toBeNull();
+
+    const p2 = requestUserAnswers("chat-2", [{ question: "Skip?" }]);
+    cancelAsk(useChatStore.getState().pendingAsk!.id, "user");
+    expect(await p2).toEqual({ status: "cancelled", reason: "user" });
+
+    const ac = new AbortController();
+    const p3 = requestUserAnswers("chat-3", [{ question: "Abort?" }], ac.signal);
+    ac.abort();
+    expect(await p3).toEqual({ status: "cancelled", reason: "aborted" });
+    expect(useChatStore.getState().pendingAsk).toBeNull();
   });
 });

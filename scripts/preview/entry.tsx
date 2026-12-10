@@ -222,6 +222,10 @@ const plugin = {
   saveSettings: async () => {
     settingsListeners.forEach((cb) => cb());
   },
+  openChatFromNotice: async (chatId: string | null) => {
+    const { requestOpenChat } = await import("../../src/core/navBridge");
+    requestOpenChat(chatId);
+  },
   onSettingsChange: (cb: () => void) => {
     settingsListeners.add(cb);
     return () => settingsListeners.delete(cb);
@@ -586,6 +590,82 @@ async function mountScenario(scenario: ScenarioId): Promise<void> {
       strings: EN_US.agent,
     });
     void modal.openAndWait();
+  }
+
+  if (scenario === "ask") {
+    const { requestUserAnswers, clearPendingAsk } = await import("../../src/core/askBridge");
+    const { formatAskResult } = await import("../../src/agent/toolSchemas");
+    const { notifyUser } = await import("../../src/core/notifications");
+    const st = useChatStore.getState();
+    st.setCurrentChatId("ask-demo");
+    st.setCurrentChatTitle("Weekly review setup");
+    st.lockSession("openai", "gpt-5", "agent");
+    st.addMessage({
+      type: "user",
+      content: "Organize my 2026 project notes into a clean weekly review.",
+    });
+    const actId = st.addMessage({
+      type: "ai-comment",
+      content: "",
+      activity: {
+        phase: "pending",
+        toolName: "ask_user",
+        iconPending: "help-circle",
+        iconDone: "check-circle-2",
+        pendingText: "Waiting for your answer…",
+        doneText: "Answered",
+      },
+    });
+    st.setCorvusVisible(false);
+    const notice = notifyUser(plugin as never, {
+      kind: "question",
+      chatId: "ask-demo",
+      title: "Needs answer",
+    });
+    const approvalNotice = notifyUser(plugin as never, {
+      kind: "approval",
+      chatId: "ask-demo",
+      title: "Needs approval",
+    });
+    const doneNotice = notifyUser(plugin as never, {
+      kind: "finished",
+      chatId: "ask-demo",
+      title: "Reply ready",
+    });
+    st.setCorvusVisible(true);
+    const prevCleanup = activeCleanup;
+    activeCleanup = () => {
+      notice.dismiss();
+      approvalNotice.dismiss();
+      doneNotice.dismiss();
+      clearPendingAsk();
+      prevCleanup?.();
+    };
+    void requestUserAnswers("ask-demo", [
+      {
+        question: "Where should the weekly review note live?",
+        options: ["10 Projects/Weekly Review.md", "Daily Notes/2026-W50.md", "Vault root"],
+      },
+      {
+        question: "Which sections should I include?",
+        options: ["Open tasks", "Finished wins", "Blockers", "Next week goals"],
+        multiSelect: true,
+      },
+    ]).then((res) => {
+      notice.dismiss();
+      const formatted = formatAskResult(res);
+      useChatStore.getState().updateActivity(actId, {
+        phase: res.status === "answered" ? "done" : "failed",
+        detail: formatted,
+      });
+      useChatStore.getState().addMessage({
+        type: "ai-response",
+        content:
+          res.status === "answered"
+            ? `Got it! Here is what you picked:\n\n\`\`\`\n${formatted}\n\`\`\`\n\nI will structure the weekly review accordingly.`
+            : "No problem, I will use sensible defaults for the weekly review.",
+      });
+    });
   }
 }
 

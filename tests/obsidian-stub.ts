@@ -7,12 +7,24 @@ export function parseYaml(_input: string): unknown {
 }
 
 export const __notices: string[] = [];
+export const __noticeInstances: Notice[] = [];
 export class Notice {
-  constructor(public message?: string) {
-    __notices.push(message ?? "");
+  hidden = false;
+  constructor(
+    public message?: string | DocumentFragment,
+    public duration?: number
+  ) {
+    const text =
+      typeof message === "string"
+        ? message
+        : message?.textContent ?? "";
+    __notices.push(text);
+    __noticeInstances.push(this);
   }
   setMessage() {}
-  hide() {}
+  hide() {
+    this.hidden = true;
+  }
 }
 
 let __requestUrlImpl: ((opts: unknown) => Promise<unknown>) | null = null;
