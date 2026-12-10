@@ -8,6 +8,7 @@
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "lint": "eslint src",
+    "check:quality": "node scripts/check-quality.mjs",
     "test": "vitest run --reporter=dot",
     "test:fast": "vitest run --reporter=dot tests/settingsStore.test.ts tests/settingsValues.test.ts tests/chatPersistence.test.ts tests/conversation.test.ts tests/agentTools.test.ts tests/providers.stream.test.ts tests/embeddings.test.ts tests/pricing.test.ts tests/cssLint.test.ts",
     "test:watch": "vitest",

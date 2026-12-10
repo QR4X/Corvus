@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   PROJECT_COLORS,
   PROJECT_ICONS,
@@ -104,15 +104,19 @@ export function ProjectForm({
       ? p === "name" || p === "color" || p === "icon"
       : step === p;
 
+  const formRef = useRef({ set, extras, onExtras });
+  formRef.current = { set, extras, onExtras };
+
   const runProject = useRun("project");
   useEffect(() => {
     if (runProject.phase !== "done" || !runProject.result) return;
     const d = runProject.result as SuggestedProject;
-    set({ name: d.name, icon: d.icon, color: d.color });
-    onExtras({
-      notes: mergeUnique(extras.notes, d.notes),
-      instructions: extras.instructions.trim()
-        ? extras.instructions
+    const { set: applyDraft, extras: curExtras, onExtras: applyExtras } = formRef.current;
+    applyDraft({ name: d.name, icon: d.icon, color: d.color });
+    applyExtras({
+      notes: mergeUnique(curExtras.notes, d.notes),
+      instructions: curExtras.instructions.trim()
+        ? curExtras.instructions
         : d.instructions,
     });
     clearRun("project");
@@ -123,9 +127,10 @@ export function ProjectForm({
   useEffect(() => {
     if (runNotes.phase !== "done" || !Array.isArray(runNotes.result))
       return;
-    onExtras({
-      ...extras,
-      notes: mergeUnique(extras.notes, runNotes.result as string[]),
+    const { extras: curExtras, onExtras: applyExtras } = formRef.current;
+    applyExtras({
+      ...curExtras,
+      notes: mergeUnique(curExtras.notes, runNotes.result as string[]),
     });
     clearRun("notes");
     setAssisting("");
@@ -135,7 +140,8 @@ export function ProjectForm({
   useEffect(() => {
     if (runInstr.phase !== "done" || typeof runInstr.result !== "string")
       return;
-    onExtras({ ...extras, instructions: runInstr.result });
+    const { extras: curExtras, onExtras: applyExtras } = formRef.current;
+    applyExtras({ ...curExtras, instructions: runInstr.result });
     clearRun("project-instructions");
     setAssisting("");
   }, [runInstr.phase, runInstr.result]);

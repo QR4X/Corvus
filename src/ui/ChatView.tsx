@@ -1,5 +1,4 @@
 import {
-  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -18,38 +17,25 @@ import type CorvusPlugin from "../main";
 import {
   NEW_CHAT_DRAFT,
   useChatStore,
-  type ChatMessage,
 } from "../store/chat";
 import { CHAT_MODES, type ChatSession } from "../core/session";
 import {
   PROVIDERS,
   providerCredential,
-  providerBlockedReason,
-  providerHealth,
 } from "../core/providersMeta";
 import {
   getModelCard,
   prettyModelName,
 } from "../providers/modelDescriptions";
-import {
-  EFFORT_LEVELS,
-  EFFORT_LABELS,
-  describeEffort,
-  type EffortLevel,
-} from "../core/effort";
+import { type EffortLevel } from "../core/effort";
 import type { Skill } from "../skills/skills";
-import { Markdown } from "./Markdown";
 import { Icon } from "./Icon";
-import { ImageModal } from "./ImageModal";
 import { useVoice } from "./useVoice";
-import { speak, stopSpeaking } from "./readAloud";
 import { commit, screen, warn } from "./haptics";
 import { composerMaxHeight, readKeyboardHeight } from "./composerSize";
-import { decideScroll, shouldShowJump } from "./follow";
 import { pasteIsBig, pastedNote } from "./pasteAttachment";
 import { htmlTitle, htmlToText } from "../core/html";
 import { isImageExt } from "../core/imageStore";
-import { GENERATION_FOLDER } from "../core/vaultPaths";
 import {
   attachImageFiles,
   linkNote,
@@ -58,7 +44,6 @@ import {
   vaultArtifacts,
   attachmentLabel,
   attachmentThumb,
-  artifactIcon,
   type ArtifactLike,
 } from "./attachSources";
 import { getModelCapabilities } from "../providers/modelCapabilities";
@@ -67,48 +52,26 @@ import { ConfirmModal, PromptModal, openPluginSettings } from "./modals";
 import { openActions } from "./menu";
 import { VoiceDock } from "./VoiceBar";
 import {
-  Sheet,
-  SheetGroup,
-  SheetNavRow,
-  SheetToggleRow,
-  SheetNote,
-  SheetRow,
-  SheetSearch,
-  SheetTabs,
-  SheetSeg,
-} from "./Sheet";
-import { modelLogo } from "../providers/modelLogo";
-import {
   rankNotes,
   readNote,
-  activeNote,
   vaultNotes,
   wikilinkQuery,
   type NoteLike,
 } from "./notePicker";
 import { StarterScreen } from "./StarterScreen";
 import { ThinkingTrace } from "./ThinkingTrace";
-import { buildTurnTraces, type TraceGroup, type TurnTraces } from "../core/trace";
+import { buildTurnTraces, type TurnTraces } from "../core/trace";
 import type { ComposerInject } from "./App";
 import { MODULES, moduleFabLabel, modulePlaceholder } from "./modules";
-import { filterModels, groupModels, mergeModelOptions } from "./modelGroups";
+import { mergeModelOptions } from "./modelGroups";
+import { MessageRow, Pill } from "./chat/MessageRow";
+import { useChatScroll } from "./chat/useChatScroll";
+import { EffortSheet, ModelSheet } from "./chat/ModelSheet";
+import { PlusSheet } from "./chat/PlusSheet";
 
 import { FAVORITE_LIMIT } from "./SettingsTab";
 import { asText } from "../core/text";
-import { mark, tr } from "../i18n/tr";
-
-const PLUS_SHEET_TITLE: Record<string, string> = {
-  root: mark("Add context"),
-  notes: mark("Attach note"),
-  skills: mark("Use a skill"),
-  artifacts: mark("Attach artifact"),
-};
-
-const MODEL_SHEET_TITLE: Record<string, string> = {
-  root: mark("Select model"),
-  list: mark("All models"),
-  effort: mark("Effort"),
-};
+import { tr } from "../i18n/tr";
 
 export function ChatView({
   plugin,
@@ -193,17 +156,18 @@ export function ChatView({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composerRef = useRef<HTMLElement>(null);
 
-  const publishRef = useRef<(() => void) | null>(null);
-
   const focusBeforeSheet = useRef(false);
 
   const frameRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const setDraftRef = useRef(setDraft);
+  setDraftRef.current = setDraft;
+
   useLayoutEffect(() => {
     if (!inject) return;
     if (inject.text) {
-      setDraft((d) => (d.trim() ? `${d}\n\n${inject.text}` : inject.text));
+      setDraftRef.current((d) => (d.trim() ? `${d}\n\n${inject.text}` : inject.text));
     }
     textareaRef.current?.focus({ preventScroll: true });
   }, [inject]);
@@ -262,244 +226,14 @@ export function ChatView({
     last.content.length > 0;
   const thinkingNow = (isLoading || liveGroup !== null) && !alreadyWriting;
 
-  const [following, setFollowing] = useState(true);
-
-  const followingRef = useRef(true);
-  followingRef.current = following;
-
-  const [jumpId, setJumpId] = useState<string | null>(null);
-
-  const prevHeightRef = useRef(0);
-
-  const gestureRef = useRef(false);
-
-  const stickToBottom = () => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  };
-
-  const resumeRef = useRef<
-    | { scroll: number; since: number }
-    | { messageId: string; since: number }
-    | null
-  >(null);
-
-  const RESUME_MS = 1500;
-
-  const applyResume = () => {
-    const target = resumeRef.current;
-    const el = scrollRef.current;
-    if (!target || !el) return false;
-    const gaveUp = Date.now() - target.since > RESUME_MS;
-    if ("messageId" in target) {
-      const msg = el.querySelector<HTMLElement>(`[data-msg="${target.messageId}"]`);
-      if (!msg) {
-        if (!gaveUp) return false;
-        resumeRef.current = null;
-        return false;
-      }
-
-      const dest = Math.max(0, msg.offsetTop - 12);
-      el.scrollTop = dest;
-
-      if (!gaveUp && Math.abs(el.scrollTop - dest) > 2) return false;
-    } else {
-      const dest = target.scroll;
-      el.scrollTop = dest;
-      if (!gaveUp && Math.abs(el.scrollTop - dest) > 2) return false;
-    }
-    resumeRef.current = null;
-    prevHeightRef.current = el.scrollHeight;
-    followingRef.current = false;
-    setFollowing(false);
-    return true;
-  };
-
-  const reevaluate = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    if (resumeRef.current) {
-      applyResume();
-      prevHeightRef.current = el.scrollHeight;
-      return;
-    }
-    const { pin, following: atBottom } = decideScroll({
-      gesture: gestureRef.current,
-      previousHeight: prevHeightRef.current,
-      currentHeight: el.scrollHeight,
-      scrollTop: el.scrollTop,
-      clientHeight: el.clientHeight,
-    });
-    if (pin) el.scrollTop = el.scrollHeight;
-    prevHeightRef.current = el.scrollHeight;
-    if (atBottom !== followingRef.current) {
-      followingRef.current = atBottom;
-      setFollowing(atBottom);
-    }
-    if (atBottom) setJumpId(null);
-  };
-
-  const scrollToBottom = () => {
-
-    resumeRef.current = null;
-    gestureRef.current = false;
-    followingRef.current = true;
-    setFollowing(true);
-    setJumpId(null);
-    stickToBottom();
-    const el = scrollRef.current;
-    if (el) prevHeightRef.current = el.scrollHeight;
-  };
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    prevHeightRef.current = el.scrollHeight;
-
-    const obs = new MutationObserver(reevaluate);
-    obs.observe(el, { childList: true, subtree: true, characterData: true });
-
-    let settleTimer = 0;
-    const startGesture = () => {
-      gestureRef.current = true;
-      window.clearTimeout(settleTimer);
-      settleTimer = 0;
-    };
-    const endGesture = () => {
-      window.clearTimeout(settleTimer);
-      settleTimer = window.setTimeout(() => {
-        settleTimer = 0;
-        gestureRef.current = false;
-        reevaluate();
-      }, 320);
-    };
-    const onScroll = () => {
-
-      useChatStore.setState({
-        viewScrollTop: el.scrollTop,
-        viewChatId: useChatStore.getState().currentChatId,
-      });
-
-      if (settleTimer) endGesture();
-      reevaluate();
-    };
-
-    const captureOpts = { passive: true, capture: true } as const;
-    el.addEventListener("scroll", onScroll, { passive: true });
-    el.addEventListener("touchstart", startGesture, captureOpts);
-    el.addEventListener("touchend", endGesture, captureOpts);
-    el.addEventListener("touchcancel", endGesture, captureOpts);
-    el.addEventListener("wheel", startGesture, captureOpts);
-    el.addEventListener("wheel", endGesture, captureOpts);
-    const mouseDown = (e: PointerEvent) => {
-      if (e.pointerType !== "touch") startGesture();
-    };
-    const mouseUp = (e: PointerEvent) => {
-      if (e.pointerType !== "touch") endGesture();
-    };
-    el.addEventListener("pointerdown", mouseDown, captureOpts);
-    window.addEventListener("pointerup", mouseUp);
-
-    return () => {
-      obs.disconnect();
-      window.clearTimeout(settleTimer);
-      el.removeEventListener("scroll", onScroll);
-      el.removeEventListener("touchstart", startGesture, captureOpts);
-      el.removeEventListener("touchend", endGesture, captureOpts);
-      el.removeEventListener("touchcancel", endGesture, captureOpts);
-      el.removeEventListener("wheel", startGesture, captureOpts);
-      el.removeEventListener("wheel", endGesture, captureOpts);
-      el.removeEventListener("pointerdown", mouseDown, captureOpts);
-      window.removeEventListener("pointerup", mouseUp);
-    };
-  }, []);
-
-  useEffect(reevaluate, [messages, streamingId]);
-
-  useEffect(() => {
-    const el = composerRef.current;
-    const root = el?.closest(".corvus-root") as HTMLElement | null;
-    if (!el || !root) return;
-    const publish = () => {
-
-      root.style.setProperty(
-        "--corvus-composer-h",
-        `${Math.max(0, Math.round(el.getBoundingClientRect().height))}px`
-      );
-
-      reevaluate();
-    };
-    publishRef.current = publish;
-    publish();
-    const obs = new ResizeObserver(publish);
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  useLayoutEffect(() => {
-    publishRef.current?.();
+  const { jumpId, showJump, scrollToBottom, onComposerFocus } = useChatScroll({
+    scrollRef,
+    composerRef,
+    messages,
+    isLoading,
+    streamingId,
+    currentChatId,
   });
-
-  useEffect(() => {
-
-    const { resumeScroll, resumeMessageId } = useChatStore.getState();
-    if (resumeScroll !== null || resumeMessageId !== null) {
-      useChatStore.getState().setResume({});
-      gestureRef.current = false;
-      setJumpId(null);
-      followingRef.current = false;
-      setFollowing(false);
-      resumeRef.current =
-        resumeMessageId !== null
-          ? { messageId: resumeMessageId, since: Date.now() }
-          : { scroll: resumeScroll as number, since: Date.now() };
-
-      window.requestAnimationFrame(() => applyResume());
-      return;
-    }
-
-    const { viewChatId, viewScrollTop } = useChatStore.getState();
-    if (currentChatId && viewChatId === currentChatId && viewScrollTop > 0) {
-      gestureRef.current = false;
-      setJumpId(null);
-      followingRef.current = false;
-      setFollowing(false);
-      resumeRef.current = { scroll: viewScrollTop, since: Date.now() };
-      window.requestAnimationFrame(() => applyResume());
-      return;
-    }
-    resumeRef.current = null;
-    scrollToBottom();
-  }, [currentChatId]);
-
-  const replyingRef = useRef(false);
-  useEffect(() => {
-    const replyingNow = isLoading || streamingId !== null;
-    const finished = replyingRef.current && !replyingNow;
-    replyingRef.current = replyingNow;
-    if (!finished) return;
-    if (followingRef.current) return;
-    const last = [...messages]
-      .reverse()
-      .find((m) => m.type === "ai-response");
-    if (!last) return;
-    setJumpId(last.id);
-
-    commit();
-  }, [isLoading, streamingId, messages]);
-
-  const showJump = shouldShowJump(
-    following,
-    isLoading || streamingId !== null,
-    jumpId !== null
-  );
-
-  const onComposerFocus = () => {
-    if (!followingRef.current) return;
-    stickToBottom();
-    window.setTimeout(stickToBottom, 350);
-  };
 
   const checkMention = (el: HTMLTextAreaElement) => {
     const found = wikilinkQuery(el.value, el.selectionStart ?? el.value.length);
@@ -1154,678 +888,57 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
           </div>
       </section>
 
-      {}
-      {}
-      <Sheet
-        title={tr(MODEL_SHEET_TITLE[modelView])}
+      <ModelSheet
+        plugin={plugin}
+        session={session}
         open={sheet === "model"}
         onClose={closeSheet}
-        onBack={modelView === "root" ? undefined : () => setModelView("root")}
-        startFull
-      >
-        {modelView === "root" && (
-          <SheetSeg
-            label={tr("Provider")}
-            activeId={pickProvider}
-            onPick={setPickProvider}
-            onBlocked={(id, reason, insisted) =>
-              void onBlockedTap(id, reason, insisted)
-            }
-            items={PROVIDERS.map((p) => ({
-              id: p.id,
-              icon: p.icon,
-              label: p.name,
-              health: providerHealth(plugin.settings, p.id),
-              blocked: providerBlockedReason(plugin.settings, p.id),
-            }))}
-          />
-        )}
+        modelView={modelView}
+        onModelView={setModelView}
+        pickProvider={pickProvider}
+        onPickProvider={setPickProvider}
+        modelQuery={modelQuery}
+        onModelQuery={setModelQuery}
+        modelTab={modelTab}
+        onModelTab={setModelTab}
+        providerActive={providerActive}
+        providerCatalog={providerCatalog}
+        allModels={allModels}
+        favorites={favorites}
+        rest={rest}
+        effort={effort}
+        onBlockedTap={onBlockedTap}
+        onToggleFavorite={toggleFavorite}
+        onChooseModel={chooseModel}
+      />
 
-        {}
-        {modelView === "root" && (
-          <SheetSearch
-            value={modelQuery}
-            placeholder={tr("Search models")}
-
-            found={
-              modelQuery.trim()
-                ? filterModels(allModels, modelQuery, prettyModelName).length
-                : undefined
-            }
-            onChange={setModelQuery}
-          />
-        )}
-
-        {modelView === "effort" ? (
-          <SheetGroup>
-            {EFFORT_LEVELS.map((l) => (
-              <SheetRow
-                key={l}
-                title={tr(EFFORT_LABELS[l])}
-                note={describeEffort(l, plugin.settings.effortConfigs)}
-                tag={l === plugin.settings.defaultEffort ? tr("Default") : undefined}
-                selected={l === cfg.effort}
-                onClick={() => {
-                  session.setEffort(l);
-                  closeSheet();
-                }}
-              />
-            ))}
-          </SheetGroup>
-        ) : modelView === "list" ||
-          (modelView === "root" && modelQuery.trim().length > 0) ? (
-          <ModelList
-            provider={pickProvider}
-
-            models={providerActive}
-            catalog={providerCatalog}
-            current={pickProvider === cfg.provider ? cfg.model : ""}
-            query={modelQuery}
-            onQuery={setModelQuery}
-            tab={modelTab}
-            onTab={setModelTab}
-            favorites={favorites}
-            onToggleFavorite={(m) => void toggleFavorite(m)}
-            onPick={chooseModel}
-
-            searchable={modelView !== "root"}
-          />
-        ) : (
-          <>
-            {favorites.length > 0 ? (
-
-              <SheetGroup>
-                {favorites.map((m) => (
-                  <ModelRow
-                    key={m}
-                    provider={pickProvider}
-                    model={m}
-                    selected={m === cfg.model && pickProvider === cfg.provider}
-                    favorite
-                    onToggleFavorite={() => void toggleFavorite(m)}
-                    onClick={() => chooseModel(m)}
-                  />
-                ))}
-              </SheetGroup>
-            ) : (
-              <SheetGroup>
-                <SheetNote>
-                  {rest.length > 0
-                    ? tr(
-                        "No favorites yet. Star up to {n} models in Settings, or open the full list.",
-                        { n: FAVORITE_LIMIT }
-                      )
-                    : tr(
-                        "Nothing marked yet. Pick what shows here in Settings → Providers."
-                      )}
-                </SheetNote>
-              </SheetGroup>
-            )}
-            {}
-            <div className="corvus-effort-inline">
-              <div className="corvus-effort-inline-head">
-                <Icon name="timer" size={14} />
-                <span className="corvus-field-label">{tr("Effort")}</span>
-                <span className="corvus-effort-inline-desc">
-                  {describeEffort(effort, plugin.settings.effortConfigs)}
-                </span>
-              </div>
-              <div
-                className="corvus-effort-pills"
-                role="radiogroup"
-                aria-label={tr("Effort")}
-              >
-                {EFFORT_LEVELS.map((l) => {
-                  const active = l === cfg.effort;
-                  return (
-                    <button
-                      key={l}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      className={
-                        active
-                          ? "corvus-mode-chip is-active"
-                          : "corvus-mode-chip"
-                      }
-                      onClick={() => session.setEffort(l)}
-                    >
-                      <span>{tr(EFFORT_LABELS[l])}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <SheetGroup>
-              {}
-              {rest.length > 0 && (
-                <SheetNavRow
-                  icon="list"
-                  title={tr("All models")}
-                  note={`${allModels.length}`}
-                  onClick={() => setModelView("list")}
-                />
-              )}
-              {}
-              <SheetToggleRow
-                icon="library"
-                title={tr("Use my notes")}
-                note={cfg.vault ? tr("On") : tr("Off")}
-                on={cfg.vault}
-                onToggle={(on) => session.setVault(on)}
-              />
-            </SheetGroup>
-          </>
-        )}
-      </Sheet>
-
-      {}
-      {}
-      <Sheet
-        title={tr(PLUS_SHEET_TITLE[plusView])}
+      <PlusSheet
+        plugin={plugin}
         open={sheet === "plus"}
         onClose={closeSheet}
-        onBack={plusView === "root" ? undefined : () => setPlusView("root")}
-        fit
-      >
-        {plusView === "notes" ? (
-          <>
-            <SheetSearch
-              value={noteQuery}
-              placeholder={tr("Search notes")}
-              found={noteHits.length}
-              autoFocus
-              onChange={setNoteQuery}
-            />
-            <SheetGroup>
-              {noteHits.map((n) => (
-                <SheetRow
-                  key={n.path}
-                  dense
-                  icon="file-text"
-                  title={n.basename}
-                  note={n.path}
-                  onClick={() => {
-                    void attachNote(n.path);
-                    closeSheet();
-                  }}
-                />
-              ))}
-              {noteHits.length === 0 && (
-                <SheetNote>{tr("No note matches that.")}</SheetNote>
-              )}
-            </SheetGroup>
-          </>
-        ) : plusView === "skills" ? (
-          <SheetGroup>
-            {plugin.skills.map((sk) => (
-              <SheetRow
-                key={sk.id}
-                title={sk.name}
-                note={sk.description}
-                onClick={() => {
-                  onUseSkill(sk);
-                  closeSheet();
-                }}
-              />
-            ))}
-            {plugin.skills.length === 0 && (
-              <SheetNote>
-                {tr(
-                  "No skills yet. They live as notes in your vault and appear here once created."
-                )}
-              </SheetNote>
-            )}
-          </SheetGroup>
-        ) : plusView === "artifacts" ? (
-          <SheetGroup>
-            {artifacts.map((a) => (
-              <SheetRow
-                key={a.path}
-                dense
-                icon={artifactIcon(a.extension)}
-                title={a.basename}
-                note={a.path}
-                onClick={() => {
-                  void attachArtifact(a);
-                  closeSheet();
-                }}
-              />
-            ))}
-            {artifacts.length === 0 && (
-              <SheetNote>
-                {tr(
-                  "Nothing yet. Images, audio and video you make land in {folder} and appear here.",
-                  { folder: GENERATION_FOLDER }
-                )}
-              </SheetNote>
-            )}
-          </SheetGroup>
-        ) : (
-          <SheetGroup>
-            {(() => {
-              const openNote = sheet === "plus" ? activeNote(plugin.app) : null;
-              if (
-                !openNote ||
-                attachments.some(
-                  (a) => a.type === "note" && a.path === openNote.path
-                )
-              ) {
-                return null;
-              }
-              return (
-                <SheetRow
-                  badge
-                  chevron
-                  icon="file-check"
-                  title={tr("Current note")}
-                  note={openNote.basename}
-                  onClick={() => {
-                    void attachNote(openNote.path);
-                    closeSheet();
-                  }}
-                />
-              );
-            })()}
+        plusView={plusView}
+        onPlusView={setPlusView}
+        noteQuery={noteQuery}
+        onNoteQuery={setNoteQuery}
+        noteHits={noteHits}
+        artifacts={artifacts}
+        attachments={attachments}
+        modelSeesImages={modelSeesImages}
+        modelReadsPdf={modelReadsPdf}
+        imageRef={imageRef}
+        pdfRef={pdfRef}
+        onAttachNote={attachNote}
+        onAttachArtifact={attachArtifact}
+        onAttachLink={attachLink}
+        onUseSkill={onUseSkill}
+      />
 
-            <SheetRow
-              badge
-              chevron
-              icon="file-text"
-              title={tr("Vault notes")}
-              note={tr("Search and attach notes")}
-              onClick={() => {
-                setNoteQuery("");
-                setPlusView("notes");
-              }}
-            />
-
-            <SheetRow
-              badge
-              chevron
-              icon="image"
-              title={tr("Image")}
-              note={
-                modelSeesImages
-                  ? tr("Photo library or camera")
-                  : tr("This model can't read images")
-              }
-              disabled={!modelSeesImages}
-              onClick={() => {
-                closeSheet();
-                imageRef.current?.click();
-              }}
-            />
-
-            <SheetRow
-              badge
-              chevron
-              icon="file-type-2"
-              title={tr("PDF document")}
-              note={
-                modelReadsPdf
-                  ? tr("From this device")
-                  : tr("This model can't read PDFs")
-              }
-              disabled={!modelReadsPdf}
-              onClick={() => {
-                closeSheet();
-                pdfRef.current?.click();
-              }}
-            />
-
-            <SheetRow
-              badge
-              chevron
-              icon="link"
-              title={tr("Web link")}
-              note={tr("Fetch a web page as context")}
-              onClick={() => {
-                closeSheet();
-                void attachLink();
-              }}
-            />
-
-            <SheetRow
-              badge
-              chevron
-              icon="sparkles"
-              title={tr("Skill")}
-              note={
-                plugin.skills.length > 0
-                  ? tr("{n} in your vault", { n: plugin.skills.length })
-                  : tr("None yet")
-              }
-              onClick={() => setPlusView("skills")}
-            />
-
-            <SheetRow
-              badge
-              chevron
-              icon="box"
-              title={tr("Artifacts")}
-              note={tr("Images, audio and video made here")}
-              onClick={() => setPlusView("artifacts")}
-            />
-          </SheetGroup>
-        )}
-      </Sheet>
-
-      {}
-      <Sheet title={tr("Effort")} open={sheet === "effort"} onClose={closeSheet}>
-        <SheetGroup>
-          {EFFORT_LEVELS.map((l) => (
-            <SheetRow
-              key={l}
-              title={tr(EFFORT_LABELS[l])}
-              note={describeEffort(l, plugin.settings.effortConfigs)}
-              tag={l === plugin.settings.defaultEffort ? tr("Default") : undefined}
-              selected={l === cfg.effort}
-              onClick={() => {
-                session.setEffort(l);
-                closeSheet();
-              }}
-            />
-          ))}
-        </SheetGroup>
-      </Sheet>
+      <EffortSheet
+        plugin={plugin}
+        session={session}
+        open={sheet === "effort"}
+        onClose={closeSheet}
+      />
     </div>
   );
 }
-
-function ModelRow({
-  provider,
-  model,
-  selected,
-  favorite,
-  onToggleFavorite,
-  onClick,
-}: {
-  provider: string;
-  model: string;
-  selected: boolean;
-
-  favorite?: boolean;
-
-  onToggleFavorite?: () => void;
-  onClick: () => void;
-}) {
-  const card = getModelCard(provider, model);
-  return (
-    <SheetRow
-      title={prettyModelName(model)}
-      note={card.goodFor ?? card.description}
-
-      icon={modelLogo(model)}
-      selected={selected}
-      action={
-        onToggleFavorite
-          ? {
-              icon: favorite ? "star" : "star-off",
-              label: favorite ? tr("Remove from favorites") : tr("Add to favorites"),
-              on: favorite,
-              onClick: onToggleFavorite,
-            }
-          : undefined
-      }
-      onClick={onClick}
-    />
-  );
-}
-
-function ModelList({
-  provider,
-  models,
-  catalog,
-  current,
-  query,
-  onQuery,
-  tab,
-  onTab,
-  favorites,
-  onToggleFavorite,
-  onPick,
-  searchable: searchable = true,
-}: {
-  provider: string;
-
-  models: string[];
-
-  catalog: string[];
-  current: string;
-  query: string;
-  onQuery: (v: string) => void;
-  tab: string;
-  onTab: (id: string) => void;
-  favorites: string[];
-  onToggleFavorite: (m: string) => void;
-  onPick: (m: string) => void;
-
-  searchable?: boolean;
-}) {
-
-  const all = useMemo(
-    () => mergeModelOptions(models, catalog),
-    [models, catalog]
-  );
-  const filtered = useMemo(
-    () => filterModels(all, query, prettyModelName),
-    [all, query]
-  );
-  const groups = useMemo(
-    () => groupModels(provider, filtered),
-    [provider, filtered]
-  );
-
-  const activeGroup = groups.find((g) => g.label === tab) ?? groups[0];
-
-  const SEARCH_MIN = 8;
-  return (
-    <>
-      {searchable && all.length >= SEARCH_MIN && (
-        <SheetSearch
-          value={query}
-          placeholder={tr("Search models")}
-          found={filtered.length}
-          onChange={onQuery}
-        />
-      )}
-      {groups.length > 1 && (
-        <SheetTabs
-          label={tr("Model category")}
-          activeId={activeGroup?.label ?? ""}
-          items={groups.map((g) => ({
-            id: g.label,
-            label: tr(g.label),
-            count: g.models.length,
-          }))}
-          onPick={onTab}
-        />
-      )}
-      {activeGroup && (
-        <SheetGroup>
-          {activeGroup.models.map((m) => (
-            <ModelRow
-              key={m}
-              provider={provider}
-              model={m}
-              selected={m === current}
-              favorite={favorites.includes(m)}
-              onToggleFavorite={() => onToggleFavorite(m)}
-              onClick={() => onPick(m)}
-            />
-          ))}
-        </SheetGroup>
-      )}
-      {filtered.length === 0 && (
-        <SheetGroup>
-          <SheetNote>{tr("No model matches that.")}</SheetNote>
-        </SheetGroup>
-      )}
-    </>
-  );
-}
-
-function Pill({
-  label,
-  logo,
-  onClick,
-}: {
-  label: string;
-  logo?: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="corvus-pill"
-      onClick={onClick}
-    >
-      {logo && <Icon name={logo} size={16} className="corvus-pill-logo" />}
-      <span className="corvus-pill-label">{label}</span>
-    </button>
-  );
-}
-
-function ReadAloudButton({
-  plugin,
-  text,
-}: {
-  plugin: CorvusPlugin;
-  text: string;
-}) {
-  const [speaking, setSpeaking] = useState(false);
-  return (
-    <button
-      type="button"
-      className={speaking ? "corvus-msg-listen is-on" : "corvus-msg-listen"}
-      aria-label={speaking ? tr("Stop") : tr("Read aloud")}
-      onClick={() => {
-        if (speaking) {
-          stopSpeaking();
-          setSpeaking(false);
-          return;
-        }
-        setSpeaking(true);
-        void speak(plugin, text).finally(() => setSpeaking(false));
-      }}
-    >
-      <Icon name={speaking ? "square" : "volume-2"} size={15} />
-      <span>{speaking ? tr("Stop") : tr("Listen")}</span>
-    </button>
-  );
-}
-
-const MessageRow = memo(function MessageRow({
-  msg,
-  plugin,
-  streaming,
-  glow,
-  trace,
-}: {
-  msg: ChatMessage;
-  plugin: CorvusPlugin;
-  streaming: boolean;
-
-  glow?: boolean;
-
-  trace?: TraceGroup;
-}) {
-  switch (msg.type) {
-    case "user":
-      return (
-        <div className="corvus-msg corvus-msg-user" data-msg={msg.id}>
-          {msg.attachments && msg.attachments.length > 0 && (
-            <div className="corvus-msg-attachments">
-              {msg.attachments.map((a, i) => {
-                const thumb = attachmentThumb(a);
-                return thumb.kind === "image" ? (
-                  <button
-                    key={i}
-                    type="button"
-                    className="corvus-msg-attachment-img-btn"
-                    aria-label={attachmentLabel(a)}
-                    onClick={() =>
-                      new ImageModal(plugin.app, thumb.url, attachmentLabel(a)).open()
-                    }
-                  >
-                    <img
-                      className="corvus-msg-attachment-img"
-                      src={thumb.url}
-                      alt=""
-                    />
-                  </button>
-                ) : (
-                  <span className="corvus-pill-chip" key={i}>
-                    <span className="corvus-pill-chip-emoji" aria-hidden="true">
-                      <Icon name={thumb.name} size={14} />
-                    </span>
-                    <span className="corvus-pill-chip-label">
-                      {attachmentLabel(a)}
-                    </span>
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          <div className="corvus-msg-text">{msg.content}</div>
-        </div>
-      );
-    case "ai-response":
-      return (
-        <div
-          data-msg={msg.id}
-          className={
-            "corvus-msg corvus-msg-ai" +
-            (msg.isError ? " corvus-msg-error" : "") +
-            (glow ? " is-done" : "")
-          }
-        >
-          {trace && <ThinkingTrace group={trace} live={false} app={plugin.app} />}
-          {msg.isError ? (
-            <div className="corvus-msg-text">{msg.content}</div>
-          ) : (
-            <Markdown
-              app={plugin.app}
-              text={msg.content}
-              streaming={streaming}
-            />
-          )}
-          {plugin.settings.ttsEnabled && !msg.isError && msg.content.trim() && (
-            <ReadAloudButton plugin={plugin} text={msg.content} />
-          )}
-          {msg.truncated && <small className="corvus-msg-note">{tr("truncated")}</small>}
-        </div>
-      );
-    case "ai-comment":
-      return (
-        <div className="corvus-msg corvus-msg-comment" data-msg={msg.id}>
-          <span>{msg.content}</span>
-        </div>
-      );
-    case "ai-options":
-      return (
-        <div className="corvus-msg corvus-msg-options" data-msg={msg.id}>
-          <div>{msg.prompt}</div>
-          <div className="corvus-suggestions">
-            {msg.options.map((o, i) => (
-              <button
-                key={i}
-                type="button"
-                className={
-                  msg.selectedIndex === i ? "corvus-chip is-active" : "corvus-chip"
-                }
-                disabled={msg.selectedIndex !== undefined}
-                onClick={() => useChatStore.getState().selectOption(msg.id, i)}
-              >
-                {o}
-              </button>
-            ))}
-          </div>
-        </div>
-      );
-    default:
-      return null;
-  }
-});

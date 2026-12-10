@@ -87,6 +87,6 @@ edit notes. TypeScript, Preact, Zustand, six LLM providers, user-supplied keys.
 
 ## Pointers
 
-- Architecture and decisions: `docs/` (`PREVIEW.md`, `UI_REDESIGN.md`, `UI_MODE_SWITCHER.md`).
+- Architecture and decisions: `docs/ARCHITECTURE.md`, `docs/adr/`, `docs/REPO_QUALITY_PLAN.md`, `docs/PREVIEW.md`.
 - Retrieval design: `src/rag/`.
 - Agent tools: `src/agent/`.

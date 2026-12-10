@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Notice } from "obsidian";
 import type CorvusPlugin from "../main";
 import type { ChatSummary } from "../core/chatPersistence";
@@ -36,13 +36,17 @@ export function ChatInstructionsSheet({
   const [draft, setDraft] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [unreadable, setUnreadable] = useState(false);
+  const chatId = chat?.id ?? null;
+  const chatRef = useRef(chat);
+  chatRef.current = chat;
 
   useEffect(() => {
-    if (!open || !chat) return;
+    const current = chatRef.current;
+    if (!open || !chatId || !current) return;
     let alive = true;
     setLoaded(false);
     setUnreadable(false);
-    void loadInstructions(plugin, chat).then((text) => {
+    void loadInstructions(plugin, current).then((text) => {
       if (!alive) return;
       if (text === null) {
         setUnreadable(true);
@@ -54,7 +58,7 @@ export function ChatInstructionsSheet({
     return () => {
       alive = false;
     };
-  }, [open, chat?.id]);
+  }, [open, chatId, plugin]);
 
   const save = async () => {
     if (!chat || !loaded) return;

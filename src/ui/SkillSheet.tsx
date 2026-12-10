@@ -12,7 +12,7 @@ import {
   SheetSwatches,
   SheetTextarea,
 } from "./SheetForm";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type CorvusPlugin from "../main";
 import { AssistantPanel, WithAssistant, useRun } from "./AssistantPanel";
 import { useSheetFit } from "./Sheet";
@@ -64,12 +64,15 @@ export function SkillForm({
     onPick: (m: string) => void chooseModel(m),
   };
 
+  const setRef = useRef(set);
+  setRef.current = set;
+
   const runBody = useRun("skill");
   const runDesc = useRun("description");
 
   useEffect(() => {
     if (runBody.phase !== "done" || !runBody.result) return;
-    set(runBody.result);
+    setRef.current(runBody.result);
     clearRun("skill");
     setAssisting("");
   }, [runBody.phase, runBody.result]);
@@ -77,7 +80,7 @@ export function SkillForm({
   useEffect(() => {
     if (runDesc.phase !== "done" || typeof runDesc.result !== "string")
       return;
-    set({ description: runDesc.result });
+    setRef.current({ description: runDesc.result });
     clearRun("description");
     setAssisting("");
   }, [runDesc.phase, runDesc.result]);

@@ -362,7 +362,7 @@ export function Sheet({
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointercancel", onUp);
     };
-  }, [open, onClose]);
+  }, [open, onClose, propFit]);
 
   return (
     <div
