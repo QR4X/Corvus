@@ -4,12 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Corvus preview</title>
-    <script src="lucide.js"></script>
-    
     <script src="enhance.js"></script>
-    
     <link rel="stylesheet" href="app.css" />
-    <link rel="stylesheet" href="main.css" />
+    <link id="corvus-main-css" rel="stylesheet" href="main.css" />
     <style>
       html,
       body {
@@ -17,8 +14,7 @@
         height: 100%;
         overflow: hidden;
       }
-      
-      
+
       .workspace-drawer-inner,
       .workspace-drawer-tab-container,
       .workspace-drawer-active-tab-container,
@@ -30,17 +26,9 @@
         display: flex;
         flex-direction: column;
         min-height: 0;
-      }
-      .workspace-drawer-inner,
-      .workspace-drawer-tab-container,
-      .workspace-drawer-active-tab-container,
-      .workspace-drawer-active-tab-content,
-      .workspace-tab-container,
-      .preview-plain-chain,
-      .workspace-leaf,
-      .workspace-leaf-content {
         flex: 1 1 auto;
       }
+
       .workspace-drawer-header,
       .view-header {
         flex: 0 0 auto;
@@ -52,7 +40,7 @@
         color: var(--text-muted);
         font-size: 13px;
       }
-      
+
       #behind {
         position: fixed;
         inset: 0;
@@ -64,15 +52,32 @@
         color: var(--text-faint);
         font-size: 13px;
       }
-      i[data-lucide] {
-        display: inline-flex;
-      }
-      
+
       svg.lucide {
         width: var(--icon-size, 18px);
         height: var(--icon-size, 18px);
       }
-      
+
+      body:not(.is-mobile) .mobile-navbar,
+      body:not(.is-mobile) .workspace-drawer-header,
+      body:not(.is-mobile) .workspace-drawer-tab-options {
+        display: none;
+      }
+
+      body:not(.is-mobile) .app-container {
+        display: flex;
+        height: 100vh;
+        width: 100vw;
+      }
+
+      body:not(.is-mobile) #drawer {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        transform: none;
+      }
+
       .mobile-navbar {
         position: fixed;
         left: 0;
@@ -83,6 +88,7 @@
         border-top: 1px solid var(--background-modifier-border);
         margin-bottom: calc(0px - var(--keyboard-height));
       }
+
       body.preview-kb::after {
         content: "keyboard";
         position: fixed;
@@ -103,9 +109,11 @@
         color: #888;
         font-size: 12px;
       }
+
       body.preview-kb .app-container {
         max-height: calc(100vh - var(--keyboard-height));
       }
+
       .preview-menu {
         position: fixed;
         z-index: 99;
@@ -118,6 +126,7 @@
         background: var(--background-secondary);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
       }
+
       .preview-menu button {
         padding: 8px 10px;
         background: transparent;
@@ -125,10 +134,34 @@
         text-align: left;
         font-size: 13px;
       }
+
+      .preview-toolbar {
+        position: fixed;
+        top: 8px;
+        right: 8px;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 6px;
+        border: 1px solid var(--background-modifier-border);
+        border-radius: 999px;
+        background: var(--background-secondary);
+        color: var(--text-normal);
+        font-size: 11px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+      }
+
+      .preview-toolbar select,
+      .preview-toolbar button {
+        height: 24px;
+        padding: 0 8px;
+        font-size: 11px;
+        border-radius: 999px;
+      }
     </style>
   </head>
   <body class="theme-dark is-mobile is-phone">
-    
     <div id="behind">editor behind (workspace)</div>
     <div class="app-container">
       <div class="workspace-drawer mod-right" id="drawer">
@@ -136,7 +169,6 @@
           <div class="workspace-drawer-header">
             <div class="workspace-drawer-header-name">Corvus</div>
           </div>
-          
           <div class="workspace-drawer-tab-container">
             <div class="workspace-drawer-active-tab-container">
               <div class="workspace-drawer-tab-options">
@@ -150,125 +182,132 @@
                 <div class="workspace-drawer-tab-options-list"></div>
               </div>
               <div class="workspace-drawer-active-tab-content">
-                
                 <div class="__TAB_CONTAINER__">
-                
-                <div class="workspace-leaf corvus-leaf">
-                  <div
-                    class="workspace-leaf-content"
-                    data-type="corvus"
-                    data-mode="preview"
-                  >
-                    <div class="view-header"><span>Corvus</span></div>
-                    <div class="view-content" id="app"></div>
+                  <div class="workspace-leaf corvus-leaf">
+                    <div
+                      class="workspace-leaf-content"
+                      data-type="corvus"
+                      data-mode="preview"
+                    >
+                      <div class="view-header"><span>Corvus</span></div>
+                      <div class="view-content" id="app"></div>
+                    </div>
                   </div>
-                </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-      
       <div class="mobile-navbar"></div>
     </div>
+    <div id="preview-chrome"></div>
     <script>
-
       (function () {
-        const short = new URLSearchParams(location.search).get("chain") === "short";
-        const el = document.querySelector(".__TAB_CONTAINER__");
-        if (el) el.className = short ? "preview-plain-chain" : "workspace-tab-container";
-      })();
+        const q = new URLSearchParams(location.search);
+        const tabEl = document.querySelector(".__TAB_CONTAINER__");
+        if (tabEl) {
+          tabEl.className =
+            q.get("chain") === "short" ? "preview-plain-chain" : "workspace-tab-container";
+        }
 
-      const q = new URLSearchParams(location.search);
-      if (q.get("theme") === "light") {
-        document.body.classList.replace("theme-dark", "theme-light");
-      }
-      if (q.get("device") === "desktop") {
-
-        document.body.classList.remove("is-mobile", "is-phone");
-      }
-
-      if (q.get("mic") === "fake") {
-        navigator.mediaDevices = navigator.mediaDevices || {};
-
-        let fakeCtx = null;
-
-        window.__fakeTracks = [];
-
-        const micDelay = Number(q.get("micdelay") ?? 0);
-        navigator.mediaDevices.getUserMedia = async () => {
-          if (micDelay) await new Promise((r) => setTimeout(r, micDelay));
-          fakeCtx = fakeCtx || new AudioContext();
-          const dest = fakeCtx.createMediaStreamDestination();
-          const osc = fakeCtx.createOscillator();
-          const gain = fakeCtx.createGain();
-          osc.frequency.value = 220;
-          osc.connect(gain).connect(dest);
-          osc.start();
-
-          const speakMs = Number(q.get("speakms") ?? 3000);
-          const pauseMs = Number(q.get("pause") ?? 700);
-          if (q.get("tone") === "continuous") {
-            gain.gain.value = 0.3;
-          } else {
-            const t0 = fakeCtx.currentTime;
-            const cycle = (speakMs + pauseMs) / 1000;
-            gain.gain.setValueAtTime(0.3, t0);
-            for (let k = 0; k < 120; k++) {
-              const start = t0 + k * cycle;
-              gain.gain.setValueAtTime(0.3, start);
-              gain.gain.setValueAtTime(0.0001, start + speakMs / 1000);
+        if (q.get("mic") === "fake") {
+          navigator.mediaDevices = navigator.mediaDevices || {};
+          let fakeCtx = null;
+          window.__fakeTracks = [];
+          const micDelay = Number(q.get("micdelay") ?? 0);
+          navigator.mediaDevices.getUserMedia = async () => {
+            if (micDelay) await new Promise((r) => setTimeout(r, micDelay));
+            fakeCtx = fakeCtx || new AudioContext();
+            const dest = fakeCtx.createMediaStreamDestination();
+            const osc = fakeCtx.createOscillator();
+            const gain = fakeCtx.createGain();
+            osc.frequency.value = 220;
+            osc.connect(gain).connect(dest);
+            osc.start();
+            const speakMs = Number(q.get("speakms") ?? 3000);
+            const pauseMs = Number(q.get("pause") ?? 700);
+            if (q.get("tone") === "continuous") {
+              gain.gain.value = 0.3;
+            } else {
+              const t0 = fakeCtx.currentTime;
+              const cycle = (speakMs + pauseMs) / 1000;
+              gain.gain.setValueAtTime(0.3, t0);
+              for (let k = 0; k < 120; k++) {
+                const start = t0 + k * cycle;
+                gain.gain.setValueAtTime(0.3, start);
+                gain.gain.setValueAtTime(0.0001, start + speakMs / 1000);
+              }
             }
-          }
-          window.__fakeTracks.push(...dest.stream.getTracks());
-          return dest.stream;
+            window.__fakeTracks.push(...dest.stream.getTracks());
+            return dest.stream;
+          };
+        }
+
+        const drawer = document.getElementById("drawer");
+        const drawerFixed = q.get("drawer") === "fixed";
+        let currentKb = 0;
+        let currentDevice = "mobile";
+
+        const syncKbHeight = () => {
+          if (!drawer) return;
+          drawer.style.height =
+            currentDevice === "mobile" && currentKb > 0 && !drawerFixed
+              ? window.innerHeight - currentKb + "px"
+              : "";
         };
-      }
 
-      const kb = Number(q.get("kb") ?? 0);
-      document.documentElement.style.setProperty("--keyboard-height", kb + "px");
-      document.body.classList.toggle("preview-kb", kb > 0);
+        window.__previewLayoutSync = function (opts) {
+          const theme = opts.theme === "light" ? "light" : "dark";
+          currentDevice = opts.device === "desktop" ? "desktop" : "mobile";
+          currentKb = currentDevice === "mobile" ? Math.max(0, Number(opts.kb ?? 0)) : 0;
 
-      const drawer = document.getElementById("drawer");
-      drawer.classList.toggle("corvus-keyboard-open", kb > 0);
-      document.body.classList.toggle("corvus-keyboard-open", kb > 0);
+          document.body.classList.toggle("theme-dark", theme === "dark");
+          document.body.classList.toggle("theme-light", theme === "light");
+          document.body.classList.toggle("is-mobile", currentDevice === "mobile");
+          document.body.classList.toggle("is-phone", currentDevice === "mobile");
 
-      const drawerFixed = q.get("drawer") === "fixed";
-      const syncKb = () => {
-        drawer.style.height =
-          kb > 0 && !drawerFixed ? window.innerHeight - kb + "px" : "";
-      };
-      syncKb();
-      window.addEventListener("resize", syncKb);
-      window.visualViewport?.addEventListener("resize", syncKb);
+          document.documentElement.style.setProperty("--keyboard-height", currentKb + "px");
+          document.body.classList.toggle("preview-kb", currentKb > 0);
+          drawer?.classList.toggle("corvus-keyboard-open", currentKb > 0);
+          document.body.classList.toggle("corvus-keyboard-open", currentKb > 0);
 
-      document.body.classList.toggle("is-hidden-nav", q.get("nav") === "hidden");
+          const nav = opts.nav ?? q.get("nav");
+          document.body.classList.toggle("is-hidden-nav", nav === "hidden");
+          const navbar = document.querySelector(".mobile-navbar");
+          if (nav === "none" && navbar) navbar.remove();
+          document.body.classList.toggle(
+            "corvus-has-navbar",
+            currentDevice === "mobile" && document.querySelector(".mobile-navbar") !== null
+          );
 
-      if (q.get("nav") === "none") document.querySelector(".mobile-navbar")?.remove();
-      document.body.classList.toggle(
-        "corvus-has-navbar",
-        document.querySelector(".mobile-navbar") !== null
-      );
-      const fs = q.get("fs") === "1";
-      drawer.classList.toggle("corvus-fullscreen", fs);
-      document.body.classList.toggle("corvus-fullscreen", fs);
+          const fs = Boolean(opts.fs ?? q.get("fs") === "1");
+          drawer?.classList.toggle("corvus-fullscreen", fs);
+          document.body.classList.toggle("corvus-fullscreen", fs);
+          syncKbHeight();
+        };
 
+        window.__previewLayoutSync({
+          theme: q.get("theme") === "light" ? "light" : "dark",
+          device: q.get("device") === "desktop" || q.get("platform") === "desktop" ? "desktop" : "mobile",
+          kb: Number(q.get("kb") ?? 0),
+          nav: q.get("nav"),
+          fs: q.get("fs") === "1",
+        });
+
+        window.addEventListener("resize", syncKbHeight);
+        window.visualViewport?.addEventListener("resize", syncKbHeight);
+
+        if (typeof EventSource !== "undefined") {
+          const es = new EventSource("/__preview/events");
+          es.addEventListener("css", (ev) => {
+            const link = document.getElementById("corvus-main-css");
+            if (link) link.setAttribute("href", "main.css?t=" + ev.data);
+          });
+          es.addEventListener("reload", () => location.reload());
+        }
+      })();
     </script>
     <script src="bundle.js"></script>
-    <script>
-
-      const hydrate = () =>
-        window.lucide?.createIcons({ nameAttr: "data-lucide" });
-      setTimeout(hydrate, 60);
-      let scheduled = null;
-      new MutationObserver(() => {
-        if (scheduled !== null) return;
-        scheduled = requestAnimationFrame(() => {
-          scheduled = null;
-          hydrate();
-        });
-      }).observe(document.body, { childList: true, subtree: true });
-    </script>
   </body>
 </html>

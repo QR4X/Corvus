@@ -1,3 +1,5 @@
+import { renderIconInto } from "./icons";
+
 declare const PREVIEW_OBSIDIAN_VERSION: string;
 
 export function requireApiVersion(version: string): boolean {
@@ -37,11 +39,18 @@ export function parseYaml(text?: string): unknown {
   }
   return out;
 }
+export const previewNotices: { message: string; at: number }[] = [];
+
 export class Notice {
   constructor(public message?: string) {
-    console.log("[notice]", message);
+    const text = typeof message === "string" ? message : String(message ?? "");
+    previewNotices.push({ message: text, at: Date.now() });
+    if (previewNotices.length > 100) previewNotices.shift();
+    console.log("[notice]", text);
   }
-  setMessage() {}
+  setMessage(message: string) {
+    this.message = message;
+  }
   hide() {}
 }
 
@@ -508,7 +517,7 @@ export const MarkdownRenderer = {
     let fence: { mark: string; lang: string; lines: string[] } | null = null;
 
     const codeBlock = (lang: string, lines: string[]) =>
-      '<pre><button class="copy-code-button"><i data-lucide="copy"></i></button><code class="language-' +
+      '<pre><button class="copy-code-button" type="button" aria-label="Copy"></button><code class="language-' +
       lang +
       '">' +
       esc(lines.join(String.fromCharCode(10))) +
@@ -565,6 +574,9 @@ export const MarkdownRenderer = {
     flushTable();
     if (fence) out.push(codeBlock(fence.lang, fence.lines));
     el.innerHTML = out.join("");
+    for (const btn of Array.from(el.querySelectorAll<HTMLElement>(".copy-code-button"))) {
+      setIcon(btn, "copy");
+    }
   },
 };
 
@@ -575,26 +587,22 @@ export function addIcon(id: string, svgContent: string): void {
 }
 
 export function setIcon(el: HTMLElement, name: string): void {
-  const custom = CUSTOM_ICONS.get(name);
-  if (custom) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 100 100");
-    svg.setAttribute("width", "20");
-    svg.setAttribute("height", "20");
-    svg.innerHTML = custom;
-    el.appendChild(svg);
-    return;
-  }
-  const i = document.createElement("i");
-  i.setAttribute("data-lucide", name);
-  el.appendChild(i);
-  (window as unknown as { lucide?: { createIcons: (o: unknown) => void } })
-    .lucide?.createIcons({ nameAttr: "data-lucide" });
+  renderIconInto(el, name, CUSTOM_ICONS);
+}
+
+let previewDeviceOverride: "mobile" | "desktop" | null = null;
+
+export function setPreviewPlatform(device: "mobile" | "desktop"): void {
+  previewDeviceOverride = device;
 }
 
 export const Platform = {
-  isMobile:
-    new URLSearchParams(location.search).get("platform") !== "desktop",
+  get isMobile(): boolean {
+    if (previewDeviceOverride !== null) return previewDeviceOverride === "mobile";
+    if (typeof location === "undefined") return true;
+    const q = new URLSearchParams(location.search);
+    return q.get("device") !== "desktop" && q.get("platform") !== "desktop";
+  },
 };
 
 export class MenuItem {
