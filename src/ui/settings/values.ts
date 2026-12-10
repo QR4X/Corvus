@@ -7,6 +7,9 @@ const BOOL_KEYS = [
   "openaiDataSharing",
   "agentDiffApproval",
   "agentWeb",
+  "agentAskUser",
+  "notifyInObsidian",
+  "notifyDesktopOs",
   "blockAtLimit",
   "ragAutoReindex",
   "mobileFullscreen",
@@ -112,6 +115,14 @@ export async function writeControl(
     return false;
   }
   applyControl(plugin.settings, key, value);
+  if (
+    key === "notifyDesktopOs" &&
+    value === true &&
+    typeof Notification !== "undefined" &&
+    Notification.permission === "default"
+  ) {
+    void Notification.requestPermission();
+  }
   await plugin.saveSettings();
   return true;
 }

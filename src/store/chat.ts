@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { AIToolStep } from "../agent/types";
+import type { AIToolStep, AskQuestion } from "../agent/types";
 import type { TraceItem } from "../core/trace";
 import type { MessageAttachment } from "../providers/base";
 
@@ -13,6 +13,12 @@ export type AIErrorCode =
   | "billing"
   | "context-overflow"
   | "unknown";
+
+export interface PendingAsk {
+  id: string;
+  chatId: string | null;
+  questions: AskQuestion[];
+}
 
 interface BaseMessage {
   id: string;
@@ -169,6 +175,12 @@ interface ChatState {
 
   waitingChatId: string | null;
 
+  pendingAsk: PendingAsk | null;
+
+  corvusVisible: boolean;
+
+  activeScreen: string;
+
   currentChatStarred: boolean;
   addMessage: (msg: NewMessageInput) => string;
   removeMessage: (id: string) => void;
@@ -204,6 +216,12 @@ interface ChatState {
   setTurnChatId: (id: string | null) => void;
 
   setWaitingChatId: (id: string | null) => void;
+
+  setPendingAsk: (ask: PendingAsk | null) => void;
+
+  setCorvusVisible: (visible: boolean) => void;
+
+  setActiveScreen: (screen: string) => void;
 
   setResume: (p: { scroll?: number | null; messageId?: string | null }) => void;
 
@@ -309,6 +327,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
   resumeScroll: null,
   resumeMessageId: null,
   waitingChatId: null,
+  pendingAsk: null,
+  corvusVisible: false,
+  activeScreen: "chat",
   currentChatTitle: "",
   currentChatStarred: false,
   addMessage: (msg) => {
@@ -498,6 +519,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setLoading: (loading) => set({ isLoading: loading }),
   setTurnChatId: (id) => set({ turnChatId: id }),
   setWaitingChatId: (id) => set({ waitingChatId: id }),
+  setPendingAsk: (ask) => set({ pendingAsk: ask }),
+  setCorvusVisible: (visible) => set({ corvusVisible: visible }),
+  setActiveScreen: (screen) => set({ activeScreen: screen }),
   setResume: (p) =>
     set({
       resumeScroll: p.scroll ?? null,

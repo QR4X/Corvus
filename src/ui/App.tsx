@@ -17,6 +17,7 @@ import { ChatInstructionsSheet } from "./ChatInstructionsSheet";
 import type { ChatSummary } from "../core/chatPersistence";
 import { Notice } from "obsidian";
 import { listenForRequests } from "../editor/bridge";
+import { listenForOpenChat } from "../core/navBridge";
 import { readNote } from "./notePicker";
 import { useChatStore } from "../store/chat";
 import { tr } from "../i18n/tr";
@@ -77,8 +78,31 @@ export function App({
   }, [session, plugin]);
 
   useEffect(() => {
+    useChatStore.getState().setActiveScreen(view);
     onScreenChange?.();
   }, [view, onScreenChange]);
+
+  useEffect(
+    () =>
+      listenForOpenChat((chatId) => {
+        void (async () => {
+          setPanel(null);
+          setMenuOpen(false);
+          setView("chat");
+          if (!chatId) return;
+          const st = useChatStore.getState();
+          if (st.currentChatId === chatId) return;
+          if (st.background?.chatId === chatId) {
+            await session.load({ id: chatId, mode: st.background.mode });
+            return;
+          }
+          const all = plugin.chats.list ?? (await plugin.chats.load());
+          const found = all.find((c) => c.id === chatId);
+          if (found) await session.load({ id: found.id, mode: found.mode });
+        })();
+      }),
+    [session, plugin]
+  );
 
   useEffect(() => {
     const m = startupMode(plugin.settings.startupChatMode);

@@ -6,6 +6,7 @@ import { GENERATION_FOLDER } from "../../core/vaultPaths";
 import { artifactIcon, type ArtifactLike } from "../attachSources";
 import { activeNote, type NoteLike } from "../notePicker";
 import { Sheet, SheetGroup, SheetNote, SheetRow, SheetSearch } from "../Sheet";
+import { writeControl } from "../settings/values";
 import { mark, tr } from "../../i18n/tr";
 
 const PLUS_SHEET_TITLE: Record<string, string> = {
@@ -240,6 +241,25 @@ export function PlusSheet({
             title={tr("Artifacts")}
             note={tr("Images, audio and video made here")}
             onClick={() => onPlusView("artifacts")}
+          />
+
+          <SheetRow
+            badge
+            icon="help-circle"
+            title={tr("Clarifying questions")}
+            note={
+              plugin.settings.agentAskUser !== false
+                ? tr("On: AI may ask when unclear")
+                : tr("Off: AI answers directly")
+            }
+            onClick={() => {
+              void writeControl(
+                plugin,
+                "agentAskUser",
+                plugin.settings.agentAskUser === false
+              );
+              onClose();
+            }}
           />
         </SheetGroup>
       )}

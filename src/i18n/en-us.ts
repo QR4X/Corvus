@@ -48,6 +48,8 @@ export const EN_US = {
     confirmLabelWebFetch: "Open page",
     webPrompt:
       " You can also search the web (web_search) and open public pages (web_fetch) when the task needs outside or recent information: open the pages you rely on, and cite their URLs.",
+    askPrompt:
+      " When a request is ambiguous or an important decision is unclear, call ask_user with 1 to 3 concise questions (and short options when helpful) instead of guessing.",
     confirmTruncated: (n: number) => `+${n} chars not shown`,
   },
 

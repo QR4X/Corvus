@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "./types";
+import type { AskQuestion, AskUserResult, ToolDefinition } from "./types";
 
 export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
@@ -199,8 +199,99 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     },
     destructive: false,
   },
+  {
+    name: "ask_user",
+    description:
+      "Asks the user 1 to 3 short clarifying questions when a requirement is ambiguous or a decision materially changes the result. Provide short concrete options when helpful. Do not ask trivial questions you can infer from context.",
+    parameters: {
+      type: "object",
+      properties: {
+        questions: {
+          type: "array",
+          description: "1 to 3 concise clarifying questions for the user.",
+          items: {
+            type: "object",
+            description: "A single question with optional selectable choices.",
+            properties: {
+              question: {
+                type: "string",
+                description: "The question text shown to the user.",
+              },
+              options: {
+                type: "array",
+                description: "Optional short choice labels (2 to 6 items).",
+                items: {
+                  type: "string",
+                  description: "A single choice label.",
+                },
+              },
+              multiSelect: {
+                type: "boolean",
+                description: "Set true when the user may select multiple options.",
+              },
+            },
+            required: ["question"],
+          },
+        },
+      },
+      required: ["questions"],
+    },
+    destructive: false,
+    interactive: true,
+  },
 ];
 
 export function getToolDefinition(name: string): ToolDefinition | undefined {
   return TOOL_DEFINITIONS.find((t) => t.name === name);
+}
+
+const MAX_ASK_QUESTIONS = 3;
+const MAX_ASK_OPTIONS = 6;
+
+export function parseAskQuestions(args: Record<string, unknown>): AskQuestion[] {
+  const raw = args.questions;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error("ask_user requires a non-empty 'questions' array.");
+  }
+  const out: AskQuestion[] = [];
+  for (const item of raw) {
+    if (out.length >= MAX_ASK_QUESTIONS) break;
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const q = typeof rec.question === "string" ? rec.question.trim() : "";
+    if (!q) continue;
+    const rawOpts = Array.isArray(rec.options) ? rec.options : [];
+    const options = rawOpts
+      .filter((o): o is string => typeof o === "string")
+      .map((o) => o.trim())
+      .filter(Boolean)
+      .slice(0, MAX_ASK_OPTIONS);
+    out.push({
+      question: q,
+      ...(options.length > 0 ? { options } : {}),
+      ...(rec.multiSelect === true ? { multiSelect: true } : {}),
+    });
+  }
+  if (out.length === 0) {
+    throw new Error("ask_user requires at least one non-empty question.");
+  }
+  return out;
+}
+
+export function formatAskResult(result: AskUserResult): string {
+  if (result.status === "cancelled") {
+    if (result.reason === "aborted") {
+      return "Interrupted by the user before answering.";
+    }
+    return "User skipped the clarifying question. Proceed with reasonable defaults or ask briefly in text.";
+  }
+  return result.answers
+    .map((a) => {
+      const parts = [...a.selected];
+      const custom = a.customText.trim();
+      if (custom) parts.push(custom);
+      const answer = parts.length > 0 ? parts.join(", ") : "(no answer)";
+      return `Q: ${a.question}\nA: ${answer}`;
+    })
+    .join("\n\n");
 }

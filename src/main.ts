@@ -8,6 +8,8 @@ import { loadSkills, seedExampleSkills, isSkillFilePath, type Skill } from "./sk
 import { clearUndos } from "./agent/undo";
 import { registerEditorCommands } from "./editor/commands";
 import { clearRequests } from "./editor/bridge";
+import { clearPendingAsk } from "./core/askBridge";
+import { clearOpenChat, requestOpenChat } from "./core/navBridge";
 import { tr } from "./i18n/tr";
 import { openOrCreateAgentMd } from "./core/agentMd";
 import { watchWakeLock } from "./core/wakeLock";
@@ -109,6 +111,8 @@ export default class CorvusPlugin extends Plugin {
   onunload() {
     clearUndos();
     clearRequests();
+    clearPendingAsk();
+    clearOpenChat();
     if (this.skillsReloadTimer !== null) window.clearTimeout(this.skillsReloadTimer);
     this.skillsReloadTimer = null;
   }
@@ -142,6 +146,11 @@ export default class CorvusPlugin extends Plugin {
     }
     void workspace.revealLeaf(leaf);
     if (Platform.isMobile) workspace.rightSplit?.expand();
+  }
+
+  async openChatFromNotice(chatId: string | null): Promise<void> {
+    await this.activateView();
+    requestOpenChat(chatId);
   }
 
   private async loadInBackground(): Promise<void> {

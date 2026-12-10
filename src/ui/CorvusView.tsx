@@ -6,6 +6,7 @@ import { App } from "./App";
 import { fullscreenOn, isChatScreen, isDrawerOnScreen, isRightDrawer } from "./fullscreenScope";
 import { hapticsOn, setHapticsEnabled } from "./haptics";
 import { syncSheetStrip } from "./sheetStrip";
+import { useChatStore } from "../store/chat";
 
 export const VIEW_TYPE_CORVUS = "corvus";
 
@@ -83,9 +84,11 @@ export class CorvusView extends ItemView {
       this.app.workspace.on("resize", () => this.applyFullscreen())
     );
     this.setupDrawerObserver();
+    useChatStore.getState().setCorvusVisible(true);
   }
 
   async onClose(): Promise<void> {
+    useChatStore.getState().setCorvusVisible(false);
 
     this.markedLeaf?.removeClass("corvus-leaf");
     this.markedLeaf = null;

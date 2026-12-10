@@ -4,4 +4,5 @@ export const SCENARIOS = [
   { id: "thread", label: "Thread + tools" },
   { id: "settings", label: "Settings" },
   { id: "confirm", label: "Confirm modal" },
+  { id: "ask", label: "Ask + Notice" },
 ];

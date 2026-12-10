@@ -42,16 +42,54 @@ export function parseYaml(text?: string): unknown {
 export const previewNotices: { message: string; at: number }[] = [];
 
 export class Notice {
-  constructor(public message?: string) {
-    const text = typeof message === "string" ? message : String(message ?? "");
+  private el: HTMLElement | null = null;
+  private timer: number | null = null;
+
+  constructor(
+    public message?: string | DocumentFragment,
+    duration = 5000
+  ) {
+    const text =
+      typeof message === "string"
+        ? message
+        : (message?.textContent ?? String(message ?? ""));
     previewNotices.push({ message: text, at: Date.now() });
     if (previewNotices.length > 100) previewNotices.shift();
     console.log("[notice]", text);
+    if (typeof document !== "undefined" && document.body) {
+      let box = document.querySelector<HTMLElement>(".notice-container");
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "notice-container";
+        box.style.cssText =
+          "position:fixed;top:48px;right:12px;z-index:12000;display:flex;flex-direction:column;gap:6px;max-width:290px;";
+        document.body.appendChild(box);
+      }
+      const el = document.createElement("div");
+      el.className = "notice";
+      el.style.cssText =
+        "padding:6px 10px;border-radius:8px;max-width:100%;box-sizing:border-box;overflow:hidden;background:var(--background-secondary,#262626);color:var(--text-normal,#eee);border:1px solid var(--background-modifier-border,#444);box-shadow:0 4px 14px rgba(0,0,0,.3);";
+      if (typeof message === "string") el.textContent = message;
+      else if (message) el.appendChild(message);
+      box.appendChild(el);
+      this.el = el;
+      if (duration > 0) {
+        this.timer = window.setTimeout(() => this.hide(), duration);
+      }
+    }
   }
   setMessage(message: string) {
     this.message = message;
+    if (this.el) this.el.textContent = message;
   }
-  hide() {}
+  hide() {
+    if (this.timer !== null) {
+      window.clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.el?.remove();
+    this.el = null;
+  }
 }
 
 const FAKE_WORDS =
