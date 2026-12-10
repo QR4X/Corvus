@@ -9,6 +9,25 @@ import {
 
 const THROTTLE_MS = 140;
 
+export function wrapMarkdownTables(
+  root: ParentNode,
+  createWrapper?: () => HTMLElement
+): void {
+  const tables = Array.from(root.querySelectorAll("table"));
+  for (const table of tables) {
+    const parent = table.parentElement;
+    if (!parent) continue;
+    if (parent.classList.contains("corvus-table-wrap")) continue;
+    if (parent.closest("table")) continue;
+    const wrap = createWrapper
+      ? createWrapper()
+      : (table.ownerDocument.win as typeof window).createDiv();
+    wrap.classList.add("corvus-table-wrap");
+    parent.insertBefore(wrap, table);
+    wrap.appendChild(table);
+  }
+}
+
 export function Markdown({
   app,
   text,
@@ -42,7 +61,18 @@ export function Markdown({
       const tmp = (el.win as typeof window).createDiv();
       await MarkdownRenderer.render(app, md, tmp, "", comp);
       if (ref.current !== el || shownRef.current !== md) return;
+      wrapMarkdownTables(tmp);
+      const scrollLefts = Array.from(
+        el.querySelectorAll<HTMLElement>(".corvus-table-wrap"),
+        (w) => w.scrollLeft
+      );
       el.replaceChildren(...Array.from(tmp.childNodes));
+      if (scrollLefts.some((x) => x > 0)) {
+        const wraps = el.querySelectorAll<HTMLElement>(".corvus-table-wrap");
+        for (let i = 0; i < wraps.length && i < scrollLefts.length; i++) {
+          if (scrollLefts[i] > 0) wraps[i].scrollLeft = scrollLefts[i];
+        }
+      }
     },
     [app]
   );
@@ -90,14 +120,26 @@ export function Markdown({
       if (!a || a.contains(e.relatedTarget as Node | null)) return;
       previewLink(app, e, a, hoverRef.current);
     };
+    const onTableTouchMove = (e: TouchEvent) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const wrap = target.closest<HTMLElement>(".corvus-table-wrap");
+      if (wrap && wrap.scrollWidth > wrap.clientWidth) {
+        e.stopPropagation();
+      }
+    };
     el.addEventListener("click", openLink);
     el.addEventListener("auxclick", openLink);
     if (!Platform.isMobile) el.addEventListener("mouseover", preview);
+    if (Platform.isMobile) {
+      el.addEventListener("touchmove", onTableTouchMove, { passive: true });
+    }
     const hoverParent = hoverRef.current;
     return () => {
       el.removeEventListener("click", openLink);
       el.removeEventListener("auxclick", openLink);
       el.removeEventListener("mouseover", preview);
+      el.removeEventListener("touchmove", onTableTouchMove);
       hoverParent.hoverPopover?.unload();
     };
   }, [app]);

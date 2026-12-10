@@ -2436,6 +2436,7 @@ body.is-mobile .corvus-root {
   display: flex;
   flex-direction: column;
   gap: var(--corvus-2);
+  min-width: 0;
   max-width: 100%;
 }
 
@@ -2446,6 +2447,8 @@ body.is-mobile .corvus-root {
 }
 
 .corvus-root .corvus-markdown {
+  min-width: 0;
+  max-width: 100%;
   white-space: normal;
   font-family: var(--font-interface);
   font-size: var(--font-ui-medium);
@@ -2597,12 +2600,27 @@ body.is-mobile .corvus-root {
   color: var(--text-normal);
 }
 
-.corvus-root .corvus-markdown table {
-  display: table;
+.corvus-root .corvus-markdown .corvus-table-wrap {
+  display: block;
   width: 100%;
   max-width: 100%;
   margin-block: 0.9em;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--corvus-line);
+  border-radius: var(--corvus-r-lg);
+}
+
+.corvus-root .corvus-markdown table {
+  display: table;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  margin: 0;
   border-collapse: collapse;
+  border-style: hidden;
   table-layout: auto;
   font-size: 0.94em;
 }
@@ -2613,9 +2631,9 @@ body.is-mobile .corvus-root {
   border: 1px solid var(--corvus-line);
   text-align: left;
   vertical-align: top;
-  
-  word-break: break-word;
-  overflow-wrap: anywhere;
+  max-width: 18rem;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 .corvus-root .corvus-markdown th {
