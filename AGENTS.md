@@ -16,6 +16,7 @@ edit notes. TypeScript, Preact, Zustand, six LLM providers, user-supplied keys.
 - Lint: `npm run lint`
 - Bundle size report: `npm run size`
 - Dev watch build: `npm run dev`
+- Local UI preview (Mobile + Desktop, live reload, agent API): `npm run preview` (see `docs/PREVIEW.md`)
 
 ## Project map
 
@@ -85,6 +86,6 @@ edit notes. TypeScript, Preact, Zustand, six LLM providers, user-supplied keys.
 
 ## Pointers
 
-- Architecture and decisions: `docs/` (`AGENT_CLOUD_PLAN.md`, `VALIDATION.md`, `archive/`).
+- Architecture and decisions: `docs/` (`PREVIEW.md`, `UI_REDESIGN.md`, `UI_MODE_SWITCHER.md`).
 - Retrieval design: `src/rag/`.
 - Agent tools: `src/agent/`.
