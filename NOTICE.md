@@ -6,6 +6,14 @@ Corvus is licensed under the GNU General Public License v3.0 or later (see
 The bundled MIT-licensed material stays under MIT — GPL-3.0 is compatible with
 it, and this notice is what carries its copyright line into the distribution.
 
+## Upstream attribution
+
+Corvus was originally forked from **[axxa-agent](https://github.com/axxalab/axxa-agent)**
+by `axxalab` (licensed under GNU GPL-3.0) in October 2026 and has since been
+substantially modified, refactored, and extended as an independent project. In
+accordance with GNU GPL-3.0 Section 5(a), the full upstream commit history is
+preserved in Git and all modifications remain licensed under GPL-3.0-or-later.
+
 ## Provider and model-maker logos
 
 The SVG logos of the AI providers and model makers shown in the model picker,

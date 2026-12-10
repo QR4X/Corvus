@@ -86,4 +86,4 @@ The agent operates through eight sandboxed vault tools (`vault_search`, `vault_l
 
 ## License
 
-Licensed under **GPL-3.0-or-later** (see [LICENSE](LICENSE)). Provider icons come from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT), credited in [NOTICE.md](NOTICE.md).
+Licensed under **GPL-3.0-or-later** (see [LICENSE](LICENSE)). Originally forked from [axxa-agent](https://github.com/axxalab/axxa-agent) (GPL-3.0) and substantially modified and extended; see [NOTICE.md](NOTICE.md) for upstream attribution and third-party licenses (including [lobe-icons](https://github.com/lobehub/lobe-icons), MIT).
