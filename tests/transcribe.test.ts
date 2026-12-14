@@ -136,14 +136,61 @@ describe("transcribeAudio error contract", () => {
     ).rejects.toBeInstanceOf(ProviderError);
   });
 
-  it("401 becomes invalid-key and 429 becomes rate-limit", async () => {
+  it("401 becomes invalid-key, 402 becomes billing, and 429 becomes rate-limit", async () => {
     __setRequestUrl(async () => ({ status: 401, json: {}, text: "" }));
     await expect(transcribeAudio(base)).rejects.toMatchObject({
       code: "invalid-key",
     });
+    __setRequestUrl(async () => ({
+      status: 402,
+      json: { error: { message: "Insufficient credits" } },
+      text: "",
+    }));
+    await expect(
+      transcribeAudio({ ...base, provider: "openrouter" })
+    ).rejects.toMatchObject({
+      code: "billing",
+      message: "OpenRouter transcription: Insufficient credits",
+    });
     __setRequestUrl(async () => ({ status: 429, json: {}, text: "" }));
     await expect(transcribeAudio(base)).rejects.toMatchObject({
       code: "rate-limit",
+    });
+  });
+
+  it("unwraps OpenRouter upstream provider error metadata and handles non-JSON 5xx bodies", async () => {
+    __setRequestUrl(async () => ({
+      status: 400,
+      json: {
+        error: {
+          message: "Provider returned error",
+          metadata: {
+            provider_name: "DeepInfra",
+            raw: JSON.stringify({ detail: "Unsupported audio format" }),
+          },
+        },
+      },
+      text: "",
+    }));
+    await expect(
+      transcribeAudio({ ...base, provider: "openrouter" })
+    ).rejects.toMatchObject({
+      code: "unknown",
+      message: "OpenRouter transcription: DeepInfra: Unsupported audio format",
+    });
+
+    __setRequestUrl(async () => ({
+      status: 502,
+      get json() {
+        throw new SyntaxError("Unexpected token <");
+      },
+      text: "<html>Bad Gateway</html>",
+    }));
+    await expect(
+      transcribeAudio({ ...base, provider: "openrouter" })
+    ).rejects.toMatchObject({
+      code: "rate-limit",
+      message: "OpenRouter transcription: HTTP 502",
     });
   });
 

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ProviderError } from "../providers/base";
 import { transcribeAudio } from "../providers/transcribe";
+import { downsampleTo16k, encodeWav, workletDataUri } from "./pcmWav";
 import {
   SILENCE_LEVEL,
   bestAudioMime,
@@ -7,8 +9,6 @@ import {
   shouldRotate,
 } from "./voiceSegments";
 import { tr } from "../i18n/tr";
-
-const TIMESLICE_MS = 250;
 
 const AUDIO_BPS = 64000;
 
@@ -65,10 +65,9 @@ export function extensionFor(mimeType: string): string {
   return "webm";
 }
 
-interface Segment {
-  chunks: Blob[];
-  mime: string;
-}
+type Segment =
+  | { kind: "pcm"; chunks: Int16Array[] }
+  | { kind: "blob"; chunks: Blob[]; mime: string };
 
 export function useVoice(opts: VoiceOptions): Voice {
   const [state, setState] = useState<VoiceState>("idle");
@@ -78,6 +77,11 @@ export function useVoice(opts: VoiceOptions): Voice {
   const recRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const pcmNodeRef = useRef<AudioNode | null>(null);
+  const sinkNodeRef = useRef<GainNode | null>(null);
+  const activeRef = useRef(false);
+  const pcmModeRef = useRef(false);
 
   const analyserRef = useRef<AnalyserNode | null>(null);
   const bufRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
@@ -90,6 +94,8 @@ export function useVoice(opts: VoiceOptions): Voice {
   const finalsRef = useRef<(string | undefined)[]>([]);
 
   const failedRef = useRef<Set<number>>(new Set());
+
+  const lastErrorRef = useRef<Error | null>(null);
 
   const pendingRef = useRef<Promise<unknown>[]>([]);
 
@@ -114,6 +120,29 @@ export function useVoice(opts: VoiceOptions): Voice {
     rafRef.current = null;
     tickRef.current = null;
     levelTimerRef.current = null;
+    activeRef.current = false;
+    pcmModeRef.current = false;
+    const pcmNode = pcmNodeRef.current;
+    if (pcmNode) {
+      if ("port" in pcmNode && pcmNode instanceof AudioWorkletNode) {
+        pcmNode.port.onmessage = null;
+      }
+      if ("onaudioprocess" in pcmNode) {
+        (pcmNode as ScriptProcessorNode).onaudioprocess = null;
+      }
+      try {
+        pcmNode.disconnect();
+      } catch { void 0; }
+    }
+    try {
+      sourceNodeRef.current?.disconnect();
+    } catch { void 0; }
+    try {
+      sinkNodeRef.current?.disconnect();
+    } catch { void 0; }
+    pcmNodeRef.current = null;
+    sourceNodeRef.current = null;
+    sinkNodeRef.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     void audioCtxRef.current?.close().catch(() => {});
@@ -151,12 +180,22 @@ export function useVoice(opts: VoiceOptions): Voice {
   }, []);
 
   const upload = useCallback(async (seg: Segment) => {
-    const blob = new Blob(seg.chunks, { type: seg.mime });
-    return transcribeAudio({
+    const common = {
       apiKey: optsRef.current.apiKey(),
       provider: optsRef.current.provider?.(),
       model: optsRef.current.model(),
       language: optsRef.current.language() || undefined,
+    };
+    if (seg.kind === "pcm") {
+      return transcribeAudio({
+        ...common,
+        filename: "voice.wav",
+        data: encodeWav(seg.chunks),
+      });
+    }
+    const blob = new Blob(seg.chunks, { type: seg.mime });
+    return transcribeAudio({
+      ...common,
       filename: `voice.${extensionFor(seg.mime)}`,
       data: new Uint8Array(await blob.arrayBuffer()),
     });
@@ -170,9 +209,11 @@ export function useVoice(opts: VoiceOptions): Voice {
         const text = await upload(seg);
         finalsRef.current[i] = text.trim();
         failedRef.current.delete(i);
+        if (failedRef.current.size === 0) lastErrorRef.current = null;
         publish();
-      } catch {
-
+      } catch (err) {
+        console.error("[corvus] voice transcription failed:", err);
+        lastErrorRef.current = err instanceof Error ? err : new Error(String(err));
         failedRef.current.add(i);
       }
     },
@@ -199,11 +240,13 @@ export function useVoice(opts: VoiceOptions): Voice {
       rec = new MediaRecorder(stream);
     }
     segsRef.current[i] = {
+      kind: "blob",
       chunks: [],
       mime: rec.mimeType || mime || "audio/webm",
     };
     rec.ondataavailable = (e) => {
-      if (e.data.size > 0) segsRef.current[i]?.chunks.push(e.data);
+      const seg = segsRef.current[i];
+      if (e.data.size > 0 && seg?.kind === "blob") seg.chunks.push(e.data);
     };
     return rec;
   }, []);
@@ -220,7 +263,7 @@ export function useVoice(opts: VoiceOptions): Voice {
       if (!rec) return;
       rec.onstop = onStop;
       recRef.current = rec;
-      rec.start(TIMESLICE_MS);
+      rec.start();
     },
     [openRecorder, transcribeSegment]
   );
@@ -230,13 +273,21 @@ export function useVoice(opts: VoiceOptions): Voice {
     await Promise.allSettled(pendingRef.current);
     pendingRef.current = [];
     const failed = [...failedRef.current];
-    if (failed.length) {
+    const retryable =
+      lastErrorRef.current instanceof ProviderError &&
+      (lastErrorRef.current.code === "network" ||
+        lastErrorRef.current.code === "rate-limit");
+    if (failed.length && retryable) {
       await Promise.allSettled(failed.map((i) => transcribeSegment(i)));
     }
     publish();
     if (failedRef.current.size) {
+      const reason = lastErrorRef.current?.message || tr("Unknown error");
+      const hasPartial = finalsRef.current.some(Boolean);
       optsRef.current.onNotice(
-        tr("Part of the recording could not be transcribed — check the connection.")
+        hasPartial
+          ? tr("Part of the recording could not be transcribed: {reason}", { reason })
+          : tr("Transcription failed: {reason}", { reason })
       );
     }
     if (!discardedRef.current) {
@@ -244,9 +295,31 @@ export function useVoice(opts: VoiceOptions): Voice {
     }
   }, [publish, transcribeSegment]);
 
+  const finish = useCallback(() => {
+    if (!activeRef.current) return;
+    rotatingRef.current = false;
+    if (pcmModeRef.current) {
+      cleanup();
+      setState("working");
+      void finalize().then(() => setState("idle"));
+      return;
+    }
+    const rec = recRef.current;
+    if (!rec) return;
+    try {
+      if (rec.state !== "inactive") rec.stop();
+    } catch {
+      cleanup();
+      setState("idle");
+    }
+  }, [cleanup, finalize]);
+
   const start = useCallback(async () => {
-    if (recRef.current) return false;
-    if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices) {
+    if (activeRef.current) return false;
+    if (
+      !navigator.mediaDevices ||
+      (typeof AudioContext === "undefined" && typeof MediaRecorder === "undefined")
+    ) {
       optsRef.current.onNotice(tr("This device can't record audio."));
       return false;
     }
@@ -258,7 +331,6 @@ export function useVoice(opts: VoiceOptions): Voice {
     }
     let stream: MediaStream;
     try {
-
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
@@ -281,6 +353,7 @@ export function useVoice(opts: VoiceOptions): Voice {
     segsRef.current = [];
     finalsRef.current = [];
     failedRef.current = new Set();
+    lastErrorRef.current = null;
     pendingRef.current = [];
     currentSegRef.current = 0;
     silenceSinceRef.current = null;
@@ -289,53 +362,109 @@ export function useVoice(opts: VoiceOptions): Voice {
     discardedRef.current = false;
     rotatingRef.current = false;
     setSeconds(0);
-
     setLevels(new Array(LEVEL_SLOTS).fill(0));
 
-    try {
-      const ctx = new AudioContext();
-      audioCtxRef.current = ctx;
-      const src = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      src.connect(analyser);
-      analyserRef.current = analyser;
-      bufRef.current = new Uint8Array(analyser.frequencyBinCount);
-    } catch { void 0; }
+    let pcmReady = false;
+    if (typeof AudioContext !== "undefined") {
+      try {
+        const ctx = new AudioContext();
+        audioCtxRef.current = ctx;
+        await ctx.resume().catch(() => {});
+        const src = ctx.createMediaStreamSource(stream);
+        sourceNodeRef.current = src;
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        src.connect(analyser);
+        analyserRef.current = analyser;
+        bufRef.current = new Uint8Array(analyser.frequencyBinCount);
 
-    const rec = openRecorder(0);
-    if (!rec) return false;
-    const onStop = () => {
+        const sink = ctx.createGain();
+        sink.gain.value = 0;
+        sink.connect(ctx.destination);
+        sinkNodeRef.current = sink;
 
-      if (rotatingRef.current) {
-        rotatingRef.current = false;
-        rotate(onStop);
-        return;
-      }
+        const pushSamples = (input: Float32Array) => {
+          if (!activeRef.current || discardedRef.current) return;
+          const seg = segsRef.current[currentSegRef.current];
+          if (!seg || seg.kind !== "pcm") return;
+          const pcm = downsampleTo16k(input, ctx.sampleRate);
+          if (pcm.length > 0) seg.chunks.push(pcm);
+        };
+
+        try {
+          if (typeof AudioWorkletNode !== "undefined" && ctx.audioWorklet) {
+            await ctx.audioWorklet.addModule(workletDataUri());
+            const node = new AudioWorkletNode(ctx, "corvus-pcm-capture");
+            node.port.onmessage = (e: MessageEvent<Float32Array>) => {
+              if (e.data instanceof Float32Array) pushSamples(e.data);
+            };
+            src.connect(node);
+            node.connect(sink);
+            pcmNodeRef.current = node;
+            pcmReady = true;
+          }
+        } catch { void 0; }
+
+        if (!pcmReady && typeof ctx.createScriptProcessor === "function") {
+          const proc = ctx.createScriptProcessor(4096, 1, 1);
+          proc.onaudioprocess = (e) => {
+            pushSamples(e.inputBuffer.getChannelData(0));
+          };
+          src.connect(proc);
+          proc.connect(sink);
+          pcmNodeRef.current = proc;
+          pcmReady = true;
+        }
+      } catch { void 0; }
+    }
+
+    if (discardedRef.current) {
       cleanup();
-      if (discardedRef.current) {
-        setState("idle");
-        return;
+      setState("idle");
+      return false;
+    }
+
+    if (pcmReady) {
+      segsRef.current[0] = { kind: "pcm", chunks: [] };
+      pcmModeRef.current = true;
+      activeRef.current = true;
+    } else {
+      const rec = openRecorder(0);
+      if (!rec) {
+        cleanup();
+        return false;
       }
-      setState("working");
-      void finalize().then(() => setState("idle"));
-    };
-    rec.onstop = onStop;
-    recRef.current = rec;
-    rec.start(TIMESLICE_MS);
+      const onStop = () => {
+        if (rotatingRef.current) {
+          rotatingRef.current = false;
+          rotate(onStop);
+          return;
+        }
+        cleanup();
+        if (discardedRef.current) {
+          setState("idle");
+          return;
+        }
+        setState("working");
+        void finalize().then(() => setState("idle"));
+      };
+      rec.onstop = onStop;
+      recRef.current = rec;
+      activeRef.current = true;
+      rec.start();
+    }
 
     startedAtRef.current = Date.now();
     segStartedRef.current = Date.now();
 
     tickRef.current = window.setInterval(() => {
-      const active = recRef.current;
-      if (active?.state !== "recording") return;
+      if (!activeRef.current) return;
       const now = Date.now();
       const elapsed = (now - startedAtRef.current) / 1000;
       setSeconds(elapsed);
       if (elapsed >= MAX_SECONDS) {
         optsRef.current.onNotice(tr("Recording stopped at 5 minutes."));
-        active.stop();
+        finish();
         return;
       }
       const silenceMs = silenceSinceRef.current
@@ -345,6 +474,17 @@ export function useVoice(opts: VoiceOptions): Voice {
         !rotatingRef.current &&
         shouldRotate({ durationMs: now - segStartedRef.current, silenceMs })
       ) {
+        if (pcmModeRef.current) {
+          const i = currentSegRef.current;
+          currentSegRef.current = i + 1;
+          segsRef.current[i + 1] = { kind: "pcm", chunks: [] };
+          segStartedRef.current = now;
+          silenceSinceRef.current = null;
+          pendingRef.current.push(transcribeSegment(i));
+          return;
+        }
+        const active = recRef.current;
+        if (active?.state !== "recording") return;
         rotatingRef.current = true;
         try {
           active.stop();
@@ -355,7 +495,7 @@ export function useVoice(opts: VoiceOptions): Voice {
     }, 200);
 
     levelTimerRef.current = window.setInterval(() => {
-      if (recRef.current?.state === "recording") readLevel();
+      if (activeRef.current) readLevel();
     }, LEVEL_MS);
 
     if (analyserRef.current) {
@@ -373,28 +513,16 @@ export function useVoice(opts: VoiceOptions): Voice {
 
     setState("recording");
     return true;
-  }, [openRecorder, cleanup, finalize, readLevel, rotate]);
+  }, [openRecorder, cleanup, finalize, finish, readLevel, rotate, transcribeSegment]);
 
   const cancel = useCallback(() => {
     const rec = recRef.current;
     discardedRef.current = true;
     rotatingRef.current = false;
     optsRef.current.onCancel();
-    if (rec && rec.state !== "inactive") rec.stop();
-    else {
-      cleanup();
-      setState("idle");
-    }
-  }, [cleanup]);
-
-  const finish = useCallback(() => {
-    const rec = recRef.current;
-    if (!rec) return;
-    rotatingRef.current = false;
-    try {
-      if (rec.state !== "inactive") rec.stop();
-    } catch {
-
+    if (!pcmModeRef.current && rec && rec.state !== "inactive") {
+      rec.stop();
+    } else {
       cleanup();
       setState("idle");
     }

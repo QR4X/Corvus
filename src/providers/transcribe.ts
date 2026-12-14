@@ -241,8 +241,15 @@ export async function transcribeAudio(
     throw new ProviderError("Transcription connection failed.", "network");
   }
 
+  const bodyJson = safeJson(res);
+  const label = isRouter ? "OpenRouter" : "OpenAI";
+
   if (res.status === 401) {
     throw new ProviderError("Invalid API key.", "invalid-key");
+  }
+  if (res.status === 402) {
+    const msg = extractTranscribeError(bodyJson, res.status, res.text);
+    throw new ProviderError(`${label} transcription: ${msg}`, "billing");
   }
   if (res.status === 429) {
     throw new ProviderError(
@@ -253,22 +260,91 @@ export async function transcribeAudio(
     );
   }
   if (res.status < 200 || res.status >= 300) {
-    const msg =
-      (res.json as { error?: { message?: string } } | undefined)?.error?.message ??
-      `HTTP ${res.status}`;
-    throw new ProviderError(
-      `${isRouter ? "OpenRouter" : "OpenAI"} transcription: ${msg}`,
-      "unknown"
-    );
+    const msg = extractTranscribeError(bodyJson, res.status, res.text);
+    const code =
+      res.status >= 500 || res.status === 408 || res.status === 409
+        ? "rate-limit"
+        : "unknown";
+    throw new ProviderError(`${label} transcription: ${msg}`, code);
   }
 
-  const text = extractTranscript(res.json, res.text);
+  const text = extractTranscript(bodyJson, res.text);
   if (!text) {
     throw new ProviderError("Empty transcription response.", "unknown");
   }
-  const usage = extractUsage(res.json);
+  const usage = extractUsage(bodyJson);
   recordUsage(isRouter ? "openrouter" : "openai", model, { r: 1, ...usage });
   return text;
+}
+
+function safeJson(res: { json?: unknown; text?: string }): unknown {
+  try {
+    return res.json;
+  } catch {
+    return undefined;
+  }
+}
+
+function unwrapRawError(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        error?: string | { message?: string };
+        detail?: string;
+        message?: string;
+      };
+      if (typeof parsed.error === "string" && parsed.error.trim()) return parsed.error.trim();
+      if (typeof parsed.error === "object" && parsed.error?.message?.trim()) {
+        return parsed.error.message.trim();
+      }
+      if (typeof parsed.detail === "string" && parsed.detail.trim()) return parsed.detail.trim();
+      if (typeof parsed.message === "string" && parsed.message.trim()) return parsed.message.trim();
+    } catch {
+      void 0;
+    }
+  }
+  return trimmed.length > 200 ? `${trimmed.slice(0, 200)}...` : trimmed;
+}
+
+export function extractTranscribeError(
+  json: unknown,
+  status: number,
+  rawText?: string
+): string {
+  const j = json as
+    | {
+        error?:
+          | string
+          | {
+              message?: string;
+              metadata?: { raw?: string; provider_name?: string };
+            };
+        detail?: string;
+        message?: string;
+      }
+    | undefined;
+  if (typeof j?.error === "string" && j.error.trim()) return j.error.trim();
+  if (j?.error && typeof j.error === "object") {
+    const msg = j.error.message?.trim() ?? "";
+    const meta = j.error.metadata;
+    const provider = meta?.provider_name?.trim() ?? "";
+    const rawDetail = typeof meta?.raw === "string" ? unwrapRawError(meta.raw) : "";
+    if (rawDetail) {
+      const detail = provider ? `${provider}: ${rawDetail}` : rawDetail;
+      if (!msg || msg.toLowerCase() === "provider returned error") return detail;
+      return `${msg} (${detail})`;
+    }
+    if (msg) return provider ? `${msg} (${provider})` : msg;
+  }
+  if (typeof j?.detail === "string" && j.detail.trim()) return j.detail.trim();
+  if (typeof j?.message === "string" && j.message.trim()) return j.message.trim();
+  if (rawText && rawText.trim() && !rawText.trim().startsWith("<")) {
+    const t = rawText.trim();
+    return t.length > 200 ? `${t.slice(0, 200)}...` : t;
+  }
+  return `HTTP ${status}`;
 }
 
 function extractUsage(json: unknown): { i?: number; o?: number } {

@@ -7,6 +7,7 @@ import {
   joinTranscripts,
   shouldRotate,
 } from "../src/ui/voiceSegments";
+import { WAV_SAMPLE_RATE, downsampleTo16k, encodeWav } from "../src/ui/pcmWav";
 
 describe("shouldRotate", () => {
   it("does not cut in the middle of a sentence", () => {
@@ -90,5 +91,35 @@ describe("bestAudioMime", () => {
 
   it("lets the recorder choose when the device supports none", () => {
     expect(bestAudioMime(() => false)).toBeUndefined();
+  });
+});
+
+describe("pcmWav", () => {
+  it("downsamples 48kHz float samples to 16kHz Int16 and clamps out-of-range values", () => {
+    const input = new Float32Array([1.5, 1.5, 1.5, -1.5, -1.5, -1.5, 0, 0, 0]);
+    const out = downsampleTo16k(input, 48000, WAV_SAMPLE_RATE);
+    expect(Array.from(out)).toEqual([32767, -32768, 0]);
+  });
+
+  it("encodes a valid 16kHz 16-bit mono RIFF/WAVE file across multiple chunks", () => {
+    const wav = encodeWav([new Int16Array([0, 1000]), new Int16Array([-1000, 32767])]);
+    const dec = new TextDecoder();
+    const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+
+    expect(wav.byteLength).toBe(44 + 8);
+    expect(dec.decode(wav.subarray(0, 4))).toBe("RIFF");
+    expect(view.getUint32(4, true)).toBe(36 + 8);
+    expect(dec.decode(wav.subarray(8, 12))).toBe("WAVE");
+    expect(dec.decode(wav.subarray(12, 16))).toBe("fmt ");
+    expect(view.getUint16(20, true)).toBe(1);
+    expect(view.getUint16(22, true)).toBe(1);
+    expect(view.getUint32(24, true)).toBe(16000);
+    expect(view.getUint16(34, true)).toBe(16);
+    expect(dec.decode(wav.subarray(36, 40))).toBe("data");
+    expect(view.getUint32(40, true)).toBe(8);
+    expect(view.getInt16(44, true)).toBe(0);
+    expect(view.getInt16(46, true)).toBe(1000);
+    expect(view.getInt16(48, true)).toBe(-1000);
+    expect(view.getInt16(50, true)).toBe(32767);
   });
 });
