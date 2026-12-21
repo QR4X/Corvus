@@ -2,6 +2,12 @@ import { TFile, TFolder, type App, type TAbstractFile } from "obsidian";
 import type { ToolContext } from "./types";
 import { hybridSearch } from "../rag/hybrid";
 import { toolWebFetch, toolWebSearch } from "./web";
+import {
+  getConfigDir,
+  listAllowedConfigDir,
+  resolveAllowedConfigDir,
+  resolveAllowedConfigFile,
+} from "./configAccess";
 
 const VAULT_ROOT_MAX_DEPTH = 32; 
 
@@ -90,7 +96,26 @@ interface ListArgs {
   folder?: string;
 }
 
-async function toolVaultList(ctx: ToolContext, args: ListArgs): Promise<string> {
+export async function toolVaultList(ctx: ToolContext, args: ListArgs): Promise<string> {
+  const configDir = ctx.allowObsidianConfig ? getConfigDir(ctx.app) : null;
+  if (configDir && args.folder) {
+    const allowedDir = resolveAllowedConfigDir(args.folder, configDir);
+    if (allowedDir) {
+      const listed = await listAllowedConfigDir(ctx.app, allowedDir, configDir);
+      if (!listed) {
+        return `Folder does not exist: ${allowedDir}`;
+      }
+      const all = [
+        ...listed.folders.map((f) => `📁 ${f}`),
+        ...listed.files.map((f) => `📄 ${f}`),
+      ];
+      if (all.length === 0) {
+        return `Empty folder: ${allowedDir}`;
+      }
+      return `Contents of ${allowedDir} (${all.length} items):\n` + all.join("\n");
+    }
+  }
+
   const folder = args.folder ? normalizePath(args.folder, ctx.appDataPaths) : "";
 
   const target = folder ? findEntry(ctx.app, folder) : ctx.app.vault.getRoot();
@@ -104,6 +129,11 @@ async function toolVaultList(ctx: ToolContext, args: ListArgs): Promise<string> 
   const folders = target.children
     .filter((c): c is TFolder => c instanceof TFolder)
     .map((f) => `📁 ${f.path}`);
+  if (!folder && configDir && !folders.includes(`📁 ${configDir}`)) {
+    if (await ctx.app.vault.adapter?.exists(configDir)) {
+      folders.push(`📁 ${configDir}`);
+    }
+  }
   const files = target.children
     .filter((c): c is TFile => c instanceof TFile)
     .map((f) => `📄 ${f.path}`);
@@ -118,21 +148,37 @@ interface ReadArgs {
   path: string;
 }
 
-const MAX_READ_CHARS = 200_000; 
+const MAX_READ_CHARS = 200_000;
 
-export async function toolVaultRead(ctx: ToolContext, args: ReadArgs): Promise<string> {
-  const path = normalizePath(args.path, ctx.appDataPaths);
-  const file = findFile(ctx.app, path);
-
-  const content = await ctx.app.vault.read(file);
+function truncateRead(content: string): string {
   if (content.length > MAX_READ_CHARS) {
-
     let cut = MAX_READ_CHARS;
     const code = content.charCodeAt(cut - 1);
     if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
     return `(file truncated at ${cut} chars — original had ${content.length})\n\n${content.slice(0, cut)}`;
   }
   return content;
+}
+
+export async function toolVaultRead(ctx: ToolContext, args: ReadArgs): Promise<string> {
+  const configDir = ctx.allowObsidianConfig ? getConfigDir(ctx.app) : null;
+  if (configDir) {
+    const allowedFile = resolveAllowedConfigFile(args.path, configDir);
+    if (allowedFile) {
+      const adapter = ctx.app.vault.adapter;
+      if (!adapter || !(await adapter.exists(allowedFile))) {
+        throw new Error(`File does not exist: ${allowedFile}`);
+      }
+      const content = await adapter.read(allowedFile);
+      return truncateRead(content);
+    }
+  }
+
+  const path = normalizePath(args.path, ctx.appDataPaths);
+  const file = findFile(ctx.app, path);
+
+  const content = await ctx.app.vault.read(file);
+  return truncateRead(content);
 }
 
 interface CreateArgs {

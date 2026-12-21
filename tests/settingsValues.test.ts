@@ -98,12 +98,15 @@ describe("conversions", () => {
   it("reads and writes ask and notification toggles with defaults", async () => {
     const p = fakePlugin();
     expect(readControl(p.settings, "agentAskUser")).toBe(true);
+    expect(readControl(p.settings, "agentReadObsidianConfig")).toBe(false);
     expect(readControl(p.settings, "notifyInObsidian")).toBe(true);
     expect(readControl(p.settings, "notifyDesktopOs")).toBe(false);
     expect(await writeControl(p, "agentAskUser", false)).toBe(true);
+    expect(await writeControl(p, "agentReadObsidianConfig", true)).toBe(true);
     expect(await writeControl(p, "notifyInObsidian", false)).toBe(true);
     expect(await writeControl(p, "notifyDesktopOs", true)).toBe(true);
     expect(p.settings.agentAskUser).toBe(false);
+    expect(p.settings.agentReadObsidianConfig).toBe(true);
     expect(p.settings.notifyInObsidian).toBe(false);
     expect(p.settings.notifyDesktopOs).toBe(true);
   });

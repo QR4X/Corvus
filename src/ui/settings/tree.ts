@@ -900,6 +900,14 @@ export function buildSettingsTree(ui: SettingsUi): SettingsTree {
     ),
     toggle(tr("Ask clarifying questions"), tr("Lets the AI pause and ask when a request is unclear."), "agentAskUser", { aliases: ["ask", "question", "clarify"] }),
     toggle(
+      tr("Read Obsidian config"),
+      tr(
+        "Lets the agent read safe Obsidian settings, CSS snippets, and installed plugin manifests (read-only). Plugin data.json files stay blocked."
+      ),
+      "agentReadObsidianConfig",
+      { aliases: ["obsidian", "config", "plugins", "extensions", "access", "hidden"] }
+    ),
+    toggle(
       tr("Web access"),
       tr(
         "Lets the agent search the web and open pages. In Ask and Vault it asks first; local addresses are refused."

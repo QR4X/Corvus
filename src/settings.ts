@@ -131,6 +131,8 @@ export interface CorvusSettings {
 
   agentAskUser: boolean;
 
+  agentReadObsidianConfig: boolean;
+
   notifyInObsidian: boolean;
 
   notifyDesktopOs: boolean;
@@ -246,6 +248,7 @@ export const DEFAULT_SETTINGS: CorvusSettings = {
   agentDiffApproval: true,
   agentWeb: true,
   agentAskUser: true,
+  agentReadObsidianConfig: false,
   notifyInObsidian: true,
   notifyDesktopOs: false,
   tavilyApiKey: "",

@@ -22,6 +22,7 @@ import { decideToolGate } from "../agent/permissions";
 import { snapshotBefore, deleteGoesToTrash, buildUndo, registerUndo } from "../agent/undo";
 import { ConfirmationModal } from "../agent/ConfirmationModal";
 import { TOOL_REGISTRY, isTransientError } from "../agent/tools";
+import { getConfigDir } from "../agent/configAccess";
 import {
   TOOL_DEFINITIONS,
   formatAskResult,
@@ -160,6 +161,8 @@ export async function runAgentTurn(
 
   const webEnabled = plugin.settings.agentWeb !== false;
   const askEnabled = plugin.settings.agentAskUser !== false;
+  const obsidianConfigEnabled = plugin.settings.agentReadObsidianConfig === true;
+  const obsidianConfigDir = obsidianConfigEnabled ? getConfigDir(plugin.app) : null;
   const tavily = (plugin.settings.tavilyApiKey ?? "").trim();
   const isToolUnavailable = (toolName: string) => {
     if (UNAVAILABLE_TOOLS.has(toolName)) return true;
@@ -211,7 +214,8 @@ export async function runAgentTurn(
       useChatStore.getState().sessionPersona,
       t.agent.systemPrompt +
         (hasWebTools ? t.agent.webPrompt : "") +
-        (hasAskTool ? t.agent.askPrompt : ""),
+        (hasAskTool ? t.agent.askPrompt : "") +
+        (obsidianConfigDir ? t.agent.obsidianConfigPrompt(obsidianConfigDir) : ""),
       { suffix: t.systemPrompt.vaultQaSuffix, block: vaultContextBlock },
       useChatStore.getState().sessionInstructions,
       agentMdBlock
@@ -627,6 +631,7 @@ export async function runAgentTurn(
                 app: plugin.app,
                 vectorIndex: plugin.rag.index,
                 appDataPaths: [plugin.settings.chatsPath, plugin.settings.ragIndexPath],
+                allowObsidianConfig: obsidianConfigEnabled,
                 embed: plugin.settings,
                 web: { tavilyApiKey: tavily },
               },
