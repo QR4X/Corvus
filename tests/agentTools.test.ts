@@ -14,6 +14,7 @@ import {
 } from "../src/core/askBridge";
 import { useChatStore } from "../src/store/chat";
 import {
+  toolVaultList,
   toolVaultRead,
   toolVaultCreate,
   toolVaultCreateFolder,
@@ -23,6 +24,11 @@ import {
   normalizePath,
   isTransientError,
 } from "../src/agent/tools";
+import {
+  getConfigDir,
+  resolveAllowedConfigDir,
+  resolveAllowedConfigFile,
+} from "../src/agent/configAccess";
 
 function makeApp() {
   const files = new Map<string, string>();
@@ -414,5 +420,183 @@ describe("ask_user schema and askBridge", () => {
     ac.abort();
     expect(await p3).toEqual({ status: "cancelled", reason: "aborted" });
     expect(useChatStore.getState().pendingAsk).toBeNull();
+  });
+});
+
+function makeConfigApp(configDir: string, adapterFiles: Record<string, string>) {
+  const { app, files } = makeApp();
+  const vault = (app as { vault: Record<string, unknown> }).vault;
+  vault.configDir = configDir;
+  const allPaths = Object.keys(adapterFiles);
+
+  function dirExists(dir: string): boolean {
+    if (dir === configDir) return allPaths.length > 0;
+    return allPaths.some((p) => p.startsWith(dir + "/"));
+  }
+
+  vault.adapter = {
+    async exists(p: string) {
+      return p in adapterFiles || dirExists(p);
+    },
+    async read(p: string) {
+      if (!(p in adapterFiles)) throw new Error(`ENOENT: ${p}`);
+      return adapterFiles[p];
+    },
+    async list(dir: string) {
+      const prefix = dir + "/";
+      const subFolders = new Set<string>();
+      const subFiles = new Set<string>();
+      for (const p of allPaths) {
+        if (!p.startsWith(prefix)) continue;
+        const rest = p.slice(prefix.length);
+        const slash = rest.indexOf("/");
+        if (slash === -1) subFiles.add(p);
+        else subFolders.add(`${dir}/${rest.slice(0, slash)}`);
+      }
+      return {
+        folders: Array.from(subFolders),
+        files: Array.from(subFiles),
+      };
+    },
+  };
+  return { app, files };
+}
+
+describe("allowlisted Obsidian config access", () => {
+  it("validates configDir and resolves only allowlisted files and folders", () => {
+    expect(getConfigDir({ vault: { configDir: ".obsidian" } } as any)).toBe(".obsidian");
+    expect(getConfigDir({ vault: { configDir: " /custom-cfg/ " } } as any)).toBe("custom-cfg");
+    for (const bad of ["", "   ", "../.obsidian", ".obsidian\\x", "a:b", "a/\0b", undefined]) {
+      expect(getConfigDir({ vault: { configDir: bad } } as any)).toBeNull();
+    }
+
+    const allowed = [
+      [".obsidian/community-plugins.json", ".obsidian/community-plugins.json"],
+      ["/.obsidian/app.json", ".obsidian/app.json"],
+      [".obsidian/plugins/dataview/manifest.json", ".obsidian/plugins/dataview/manifest.json"],
+      [".obsidian/snippets/cards.css", ".obsidian/snippets/cards.css"],
+    ];
+    for (const [input, expected] of allowed) {
+      expect(resolveAllowedConfigFile(input, ".obsidian")).toBe(expected);
+    }
+
+    const blocked = [
+      ".obsidian/plugins/dataview/data.json",
+      ".obsidian/plugins/dataview/main.js",
+      ".obsidian/plugins/.git/manifest.json",
+      ".obsidian/workspace.json",
+      ".obsidian/workspace-mobile.json",
+      ".obsidian/snippets/.hidden.css",
+      ".obsidian/snippets/.css",
+      ".obsidian/snippets/cards.CSS",
+      ".obsidian/snippets/sub/cards.css",
+      ".obsidian\\app.json",
+      ".obsidian/app.json\0",
+      ".obsidian/../secret.md",
+      ".git/config",
+    ];
+    for (const bad of blocked) {
+      expect(resolveAllowedConfigFile(bad, ".obsidian"), bad).toBeNull();
+    }
+
+    expect(resolveAllowedConfigDir(".obsidian", ".obsidian")).toBe(".obsidian");
+    expect(resolveAllowedConfigDir(".obsidian/plugins", ".obsidian")).toBe(".obsidian/plugins");
+    expect(resolveAllowedConfigDir(".obsidian/plugins/dataview", ".obsidian")).toBe(
+      ".obsidian/plugins/dataview"
+    );
+    expect(resolveAllowedConfigDir(".obsidian/snippets", ".obsidian")).toBe(".obsidian/snippets");
+    expect(resolveAllowedConfigDir(".obsidian/themes", ".obsidian")).toBeNull();
+    expect(resolveAllowedConfigDir(".obsidian/plugins/.git", ".obsidian")).toBeNull();
+  });
+
+  it("lists and reads allowlisted config files only when opt-in is enabled and blocks all writes", async () => {
+    const { app } = makeConfigApp(".obsidian-mobile", {
+      ".obsidian-mobile/community-plugins.json": '["dataview","corvus"]',
+      ".obsidian-mobile/workspace.json": '{"secret":true}',
+      ".obsidian-mobile/plugins/dataview/manifest.json": '{"id":"dataview","name":"Dataview"}',
+      ".obsidian-mobile/plugins/dataview/data.json": '{"apiKey":"sk-secret"}',
+      ".obsidian-mobile/plugins/dataview/main.js": "console.log(1)",
+      ".obsidian-mobile/snippets/cards.css": ".card { color: red; }",
+      ".obsidian-mobile/snippets/.hidden.css": ".secret {}",
+      ".obsidian-mobile/themes/minimal/theme.css": "body {}",
+    });
+
+    const ctxOff = makeCtx(app);
+    await expect(
+      toolVaultRead(ctxOff, { path: ".obsidian-mobile/community-plugins.json" })
+    ).rejects.toThrow(/hidden folders/i);
+
+    const ctxOn = { ...makeCtx(app), allowObsidianConfig: true };
+    const rootList = await toolVaultList(ctxOn, {});
+    expect(rootList).toContain("📁 .obsidian-mobile");
+
+    const cfgList = await toolVaultList(ctxOn, { folder: ".obsidian-mobile" });
+    expect(cfgList).toContain("📄 .obsidian-mobile/community-plugins.json");
+    expect(cfgList).toContain("📁 .obsidian-mobile/plugins");
+    expect(cfgList).toContain("📁 .obsidian-mobile/snippets");
+    expect(cfgList).not.toContain("workspace.json");
+    expect(cfgList).not.toContain("themes");
+
+    const pluginList = await toolVaultList(ctxOn, {
+      folder: ".obsidian-mobile/plugins/dataview",
+    });
+    expect(pluginList).toContain("manifest.json");
+    expect(pluginList).not.toContain("data.json");
+    expect(pluginList).not.toContain("main.js");
+
+    const snippetList = await toolVaultList(ctxOn, { folder: ".obsidian-mobile/snippets" });
+    expect(snippetList).toContain("cards.css");
+    expect(snippetList).not.toContain(".hidden.css");
+
+    expect(
+      await toolVaultRead(ctxOn, { path: ".obsidian-mobile/community-plugins.json" })
+    ).toBe('["dataview","corvus"]');
+    expect(
+      await toolVaultRead(ctxOn, { path: ".obsidian-mobile/plugins/dataview/manifest.json" })
+    ).toContain("Dataview");
+    expect(
+      await toolVaultRead(ctxOn, { path: ".obsidian-mobile/snippets/cards.css" })
+    ).toBe(".card { color: red; }");
+
+    await expect(
+      toolVaultRead(ctxOn, { path: ".obsidian-mobile/plugins/dataview/data.json" })
+    ).rejects.toThrow(/hidden folders/i);
+    await expect(
+      toolVaultRead(ctxOn, { path: ".obsidian-mobile/workspace.json" })
+    ).rejects.toThrow(/hidden folders/i);
+    await expect(
+      toolVaultRead(ctxOn, { path: ".obsidian-mobile/app.json" })
+    ).rejects.toThrow(/does not exist/i);
+
+    await expect(
+      toolVaultCreate(ctxOn, { path: ".obsidian-mobile/app.json", content: "{}" })
+    ).rejects.toThrow(/hidden folders/i);
+    await expect(
+      toolVaultEdit(ctxOn, {
+        path: ".obsidian-mobile/community-plugins.json",
+        oldStr: "dataview",
+        newStr: "x",
+      })
+    ).rejects.toThrow(/hidden folders/i);
+    await expect(
+      toolVaultDelete(ctxOn, { path: ".obsidian-mobile/community-plugins.json" })
+    ).rejects.toThrow(/hidden folders/i);
+    await expect(
+      toolVaultMove(ctxOn, {
+        from: ".obsidian-mobile/community-plugins.json",
+        to: "leaked.json",
+      })
+    ).rejects.toThrow(/hidden folders/i);
+  });
+
+  it("does not duplicate a non-dot custom configDir already listed in vault root", async () => {
+    const { app } = makeConfigApp("obsidian-cfg", {
+      "obsidian-cfg/community-plugins.json": "[]",
+    });
+    const ctxOn = { ...makeCtx(app), allowObsidianConfig: true };
+    await toolVaultCreateFolder(ctxOn, { path: "obsidian-cfg" });
+    const rootList = await toolVaultList(ctxOn, {});
+    const matches = rootList.match(/📁 obsidian-cfg/g) ?? [];
+    expect(matches).toHaveLength(1);
   });
 });

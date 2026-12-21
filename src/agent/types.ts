@@ -22,6 +22,8 @@ export interface ToolContext {
 
   appDataPaths?: readonly string[];
 
+  allowObsidianConfig?: boolean;
+
   embed: Credentials;
 
   web?: { tavilyApiKey: string };

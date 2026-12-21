@@ -8,6 +8,7 @@ const BOOL_KEYS = [
   "agentDiffApproval",
   "agentWeb",
   "agentAskUser",
+  "agentReadObsidianConfig",
   "notifyInObsidian",
   "notifyDesktopOs",
   "blockAtLimit",
