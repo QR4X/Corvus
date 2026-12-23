@@ -93,17 +93,19 @@ describe("saving the chat", () => {
   it("warns when saving a background run fails too", async () => {
     const { session, write } = setup();
     useChatStore.setState({
-      background: {
-        chatId: "bg1",
-        scrollTop: 0,
-        title: "Background",
-        mode: "chat",
-        provider: "openai",
-        model: "gpt-4o",
-        effort: "med",
-        tokensIn: 0,
-        tokensOut: 0,
-        messages: [{ id: "b1", type: "user", content: "hi", timestamp: 1 } as unknown as ChatMessage],
+      backgrounds: {
+        bg1: {
+          chatId: "bg1",
+          scrollTop: 0,
+          title: "Background",
+          mode: "chat",
+          provider: "openai",
+          model: "gpt-4o",
+          effort: "med",
+          tokensIn: 0,
+          tokensOut: 0,
+          messages: [{ id: "b1", type: "user", content: "hi", timestamp: 1 } as unknown as ChatMessage],
+        },
       },
     });
     await session.flushBackground();

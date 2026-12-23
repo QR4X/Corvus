@@ -14,7 +14,7 @@ let session: ChatSession | undefined;
 
 beforeEach(() => {
   vi.stubGlobal("window", { setTimeout, clearTimeout });
-  useChatStore.setState({ ...initial, messages: [], background: null, currentChatId: null });
+  useChatStore.setState({ ...initial, messages: [], backgrounds: {}, currentChatId: null });
 });
 afterEach(() => {
   session?.dispose();
@@ -84,6 +84,6 @@ describe("actual session save paths preserve error tool memory", () => {
     expect(saved[0].messages).toHaveLength(2);
     expect(saved[0].messages.at(-1)).toMatchObject(error);
     expect(saved[0].messages.every(keepConversationMessage)).toBe(true);
-    expect(useChatStore.getState().background).toBeNull();
+    expect(useChatStore.getState().backgrounds).toEqual({});
   });
 });

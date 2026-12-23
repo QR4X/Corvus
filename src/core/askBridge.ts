@@ -3,20 +3,30 @@ import { useChatStore } from "../store/chat";
 
 interface PendingEntry {
   id: string;
+  chatId: string | null;
   resolve: (result: AskUserResult) => void;
   cleanup: () => void;
 }
 
-let activeEntry: PendingEntry | null = null;
+const entries = new Map<string, PendingEntry>();
 let seq = 0;
 
+function hasOtherAskForChat(chatId: string | null): boolean {
+  if (!chatId) return false;
+  for (const e of entries.values()) {
+    if (e.chatId === chatId) return true;
+  }
+  return false;
+}
+
 function finish(entry: PendingEntry, result: AskUserResult): void {
-  if (activeEntry?.id !== entry.id) return;
-  activeEntry = null;
+  if (!entries.delete(entry.id)) return;
   entry.cleanup();
   const st = useChatStore.getState();
-  if (st.pendingAsk?.id === entry.id) st.setPendingAsk(null);
-  st.setWaitingChatId(null);
+  st.clearPendingAsk(entry.id);
+  if (entry.chatId && !hasOtherAskForChat(entry.chatId)) {
+    st.setWaitingChat(entry.chatId, false);
+  }
   entry.resolve(result);
 }
 
@@ -28,43 +38,52 @@ export function requestUserAnswers(
   if (signal?.aborted) {
     return Promise.resolve({ status: "cancelled", reason: "aborted" });
   }
-  if (activeEntry) {
-    finish(activeEntry, { status: "cancelled", reason: "closed" });
-  }
   const id = `ask-${Date.now()}-${++seq}`;
   return new Promise<AskUserResult>((resolve) => {
     const onAbort = () => {
-      if (activeEntry?.id === id) {
-        finish(activeEntry, { status: "cancelled", reason: "aborted" });
-      }
+      const current = entries.get(id);
+      if (current) finish(current, { status: "cancelled", reason: "aborted" });
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     const entry: PendingEntry = {
       id,
+      chatId,
       resolve,
       cleanup: () => signal?.removeEventListener("abort", onAbort),
     };
-    activeEntry = entry;
+    entries.set(id, entry);
     const st = useChatStore.getState();
-    st.setWaitingChatId(chatId);
+    st.setWaitingChat(chatId, true);
     st.setPendingAsk({ id, chatId, questions });
   });
 }
 
 export function submitAskAnswers(id: string, answers: AskAnswer[]): void {
-  if (!activeEntry || activeEntry.id !== id) return;
-  finish(activeEntry, { status: "answered", answers });
+  const entry = entries.get(id);
+  if (!entry) return;
+  finish(entry, { status: "answered", answers });
 }
 
 export function cancelAsk(
   id: string,
   reason: "user" | "closed" = "user"
 ): void {
-  if (!activeEntry || activeEntry.id !== id) return;
-  finish(activeEntry, { status: "cancelled", reason });
+  const entry = entries.get(id);
+  if (!entry) return;
+  finish(entry, { status: "cancelled", reason });
+}
+
+export function cancelAsksForChat(
+  chatId: string,
+  reason: "user" | "closed" | "aborted" = "closed"
+): void {
+  for (const entry of [...entries.values()]) {
+    if (entry.chatId === chatId) finish(entry, { status: "cancelled", reason });
+  }
 }
 
 export function clearPendingAsk(): void {
-  if (!activeEntry) return;
-  finish(activeEntry, { status: "cancelled", reason: "closed" });
+  for (const entry of [...entries.values()]) {
+    finish(entry, { status: "cancelled", reason: "closed" });
+  }
 }

@@ -16,7 +16,7 @@ import { __setRequestUrl } from "./obsidian-stub";
 const initial = useChatStore.getState();
 const t = EN_US;
 
-function context(provider: Provider, effort = "low"): AgentCtx {
+function context(provider: Provider, effort = "low", chatId = "chat-test"): AgentCtx {
 
   const plugin = {
     app: { vault: { getConfig: () => "local" } },
@@ -28,7 +28,8 @@ function context(provider: Provider, effort = "low"): AgentCtx {
   };
   return {
     plugin: plugin as unknown as AgentCtx["plugin"],
-    t, abortRef: { current: null }, agentApproveAllRef: { current: false },
+    t, chatId, persona: "", instructions: "",
+    abortRef: { current: null }, agentApproveAllRef: { current: false },
     activeProviderId: provider.id, activeProvider: provider,
     activeModel: "deepseek/deepseek-v4-flash-0731",
     useVault: false, apiKeyFor: () => "key", effort,
@@ -55,7 +56,18 @@ const step = (index: number, name = "vault_list"): ProviderResponse => ({
 });
 
 beforeEach(() => {
-  useChatStore.setState({ ...initial, messages: [], background: null, tokensIn: 0, tokensOut: 0 });
+  useChatStore.setState({
+    ...initial,
+    currentChatId: "chat-test",
+    messages: [],
+    backgrounds: {},
+    runningChats: {},
+    waitingChatIds: {},
+    pendingAsks: {},
+    queuedByChat: {},
+    tokensIn: 0,
+    tokensOut: 0,
+  });
   useChatStore.getState().addMessage({ type: "user", content: "Research and answer" });
 });
 afterEach(() => {
@@ -162,9 +174,9 @@ describe("real Agent loop", () => {
     });
     st.setMessages([]);
     vi.spyOn(TOOL_REGISTRY, "vault_list").mockResolvedValue("already listed");
-    await runAgentTurn(context(provider([step(1), { content: "", reasoning: "thinking", finishReason: "length" }])), "Research and answer");
+    await runAgentTurn(context(provider([step(1), { content: "", reasoning: "thinking", finishReason: "length" }]), "low", "background"), "Research and answer");
     expect(useChatStore.getState().messages).toHaveLength(0);
-    const messages = useChatStore.getState().background!.messages;
+    const messages = useChatStore.getState().backgrounds["background"].messages;
     expect(messages.at(-1)).toMatchObject({ isError: true, agentSteps: [expect.objectContaining({ id: "call-1" })] });
     expect(storeMessagesToProvider(messages, undefined, true).some((m) => m.role === "tool")).toBe(true);
   });
@@ -195,7 +207,7 @@ describe("steering queue", () => {
       { role: "tool", toolCallId: "call-1", content: "listed" },
       { role: "user", content: "Also check B\n\nSkip C" },
     ]);
-    expect(useChatStore.getState().queued).toEqual([]);
+    expect(useChatStore.getState().queuedByChat["chat-test"] ?? []).toEqual([]);
     const messages = useChatStore.getState().messages;
     const steerAt = messages.findIndex((m) => m.type === "ai-comment" && m.steer === "Also check B\n\nSkip C");
     const toolAt = messages.findIndex((m) => m.type === "ai-comment" && m.activity?.toolName === "vault_list");
@@ -216,7 +228,7 @@ describe("steering queue", () => {
     await runAgentTurn(context(p), "Research and answer");
     expect(seen).toHaveLength(1);
     expect(seen[0].some((m) => m.content === "Queued early")).toBe(false);
-    expect(useChatStore.getState().queued).toEqual(["Queued early"]);
+    expect(useChatStore.getState().queuedByChat["chat-test"]).toEqual(["Queued early"]);
     expect(useChatStore.getState().messages.some((m) => m.type === "ai-comment" && m.steer !== undefined)).toBe(false);
   });
 });
@@ -309,18 +321,21 @@ describe("Chat web tools", () => {
       },
       { content: "Here is the short summary." },
     ]);
-    const ctx = context(p);
+    const ctx = context(p, "low", "c-ask");
     ctx.plugin.settings.agentWeb = false;
     ctx.plugin.settings.agentAskUser = true;
     ctx.plugin.settings.notifyInObsidian = true;
     ctx.plugin.openChatFromNotice = async () => {};
 
     const turnPromise = streamReply(ctx, "Summarize my plan");
-    await vi.waitFor(() => expect(useChatStore.getState().pendingAsk).not.toBeNull(), { interval: 5 });
+    await vi.waitFor(
+      () => expect(Object.keys(useChatStore.getState().pendingAsks).length).toBeGreaterThan(0),
+      { interval: 5 }
+    );
     expect(__noticeInstances).toHaveLength(1);
     expect(__noticeInstances[0].duration).toBe(0);
 
-    const askId = useChatStore.getState().pendingAsk!.id;
+    const askId = Object.values(useChatStore.getState().pendingAsks)[0].id;
     submitAskAnswers(askId, [{ question: "Which tone?", selected: ["Short"], customText: "" }]);
     await turnPromise;
 

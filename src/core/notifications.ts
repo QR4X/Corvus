@@ -37,7 +37,7 @@ export function isChatVisible(app: App, chatId: string | null): boolean {
   }
   const st = useChatStore.getState();
   if (!st.corvusVisible || st.activeScreen !== "chat") return false;
-  if (st.background !== null) return false;
+  if (chatId !== null && st.backgrounds[chatId]) return false;
   if (chatId !== null && st.currentChatId !== chatId) return false;
   const rightSplit = (app as { workspace?: { rightSplit?: { collapsed?: boolean } } })
     .workspace?.rightSplit;

@@ -3,7 +3,53 @@ import type { ToolContext } from "./types";
 import { hybridSearch } from "../rag/hybrid";
 import { toolWebFetch, toolWebSearch } from "./web";
 
-const VAULT_ROOT_MAX_DEPTH = 32; 
+const VAULT_ROOT_MAX_DEPTH = 32;
+const pathLocks = new Map<string, Promise<void>>();
+
+function canonicalLockPath(raw: string): string {
+  return raw.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
+}
+
+export function lockPathsForArgs(args: Record<string, unknown>): string[] {
+  const unique = new Set<string>();
+  for (const raw of [args.path, args.from, args.to]) {
+    if (typeof raw !== "string") continue;
+    const key = canonicalLockPath(raw.trim());
+    if (key) unique.add(key);
+  }
+  return [...unique].sort();
+}
+
+export async function withPathLock<T>(
+  paths: readonly string[],
+  fn: () => Promise<T>
+): Promise<T> {
+  const keys = [...new Set(paths.map(canonicalLockPath).filter(Boolean))].sort();
+  if (keys.length === 0) return fn();
+
+  const acquired: Array<{ key: string; tail: Promise<void>; release: () => void }> = [];
+  for (const key of keys) {
+    const prev = pathLocks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(() => next);
+    pathLocks.set(key, tail);
+    acquired.push({ key, tail, release });
+    await prev;
+  }
+
+  try {
+    return await fn();
+  } finally {
+    for (let i = acquired.length - 1; i >= 0; i--) {
+      const { key, tail, release } = acquired[i];
+      release();
+      if (pathLocks.get(key) === tail) pathLocks.delete(key);
+    }
+  }
+}
 
 export function isTransientError(message: string): boolean {
   const m = (message || "").toLowerCase();
@@ -166,23 +212,22 @@ interface EditArgs {
 export async function toolVaultEdit(ctx: ToolContext, args: EditArgs): Promise<string> {
   const path = normalizePath(args.path, ctx.appDataPaths);
   const file = findFile(ctx.app, path);
-  const content = await ctx.app.vault.read(file);
-  const occurrences = content.split(args.oldStr).length - 1;
-  if (occurrences === 0) {
-    throw new Error(
-      `String not found in ${path}: "${args.oldStr.slice(0, 100)}"`
-    );
-  }
-  if (occurrences > 1) {
-    throw new Error(
-      `String "${args.oldStr.slice(0, 60)}..." appears ${occurrences}x in ${path}. ` +
-        `Use a more specific string to avoid ambiguity.`
-    );
-  }
 
-  await ctx.app.vault.process(file, (current) =>
-    current.split(args.oldStr).join(args.newStr)
-  );
+  await ctx.app.vault.process(file, (current) => {
+    const occurrences = current.split(args.oldStr).length - 1;
+    if (occurrences === 0) {
+      throw new Error(
+        `String not found in ${path}: "${args.oldStr.slice(0, 100)}"`
+      );
+    }
+    if (occurrences > 1) {
+      throw new Error(
+        `String "${args.oldStr.slice(0, 60)}..." appears ${occurrences}x in ${path}. ` +
+          `Use a more specific string to avoid ambiguity.`
+      );
+    }
+    return current.split(args.oldStr).join(args.newStr);
+  });
   const delta = args.newStr.length - args.oldStr.length;
   const sign = delta >= 0 ? "+" : "";
   return `Edited ${path} (${sign}${delta} chars)`;

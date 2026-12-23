@@ -15,6 +15,7 @@ import {
 } from "obsidian";
 import type CorvusPlugin from "../main";
 import {
+  EMPTY_QUEUED,
   NEW_CHAT_DRAFT,
   useChatStore,
 } from "../store/chat";
@@ -91,15 +92,14 @@ export function ChatView({
 }) {
   const messages = useChatStore((s) => s.messages);
 
-  const anyReplying = useChatStore((s) => s.isLoading);
-  const turnChatId = useChatStore((s) => s.turnChatId);
   const loadingChat = useChatStore((s) => s.loadingChat);
-  const streamingId = useChatStore((s) => s.streamingMessageId);
   const currentChatId = useChatStore((s) => s.currentChatId);
+  const activeRun = useChatStore((s) =>
+    s.currentChatId ? s.runningChats[s.currentChatId] : undefined
+  );
 
-  const isLoading = anyReplying && turnChatId === currentChatId;
-
-  const otherReplying = anyReplying && !isLoading;
+  const isLoading = Boolean(activeRun);
+  const streamingId = activeRun?.streamingMessageId ?? null;
 
   const currentChatTitle = useChatStore((s) => s.currentChatTitle);
 
@@ -107,7 +107,9 @@ export function ChatView({
   const addAttachment = useChatStore((s) => s.addAttachment);
   const removeAttachment = useChatStore((s) => s.removeAttachment);
 
-  const queued = useChatStore((s) => s.queued);
+  const queued = useChatStore(
+    (s) => s.queuedByChat[s.currentChatId ?? NEW_CHAT_DRAFT] ?? EMPTY_QUEUED
+  );
   const pushQueued = useChatStore((s) => s.pushQueued);
   const removeQueued = useChatStore((s) => s.removeQueued);
 
@@ -392,14 +394,9 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
 
     scrollToBottom();
 
-    if (otherReplying) {
-
-      new Notice(tr("Another chat is still answering — try again in a moment."));
-      return;
-    }
     if (isLoading) {
       commit();
-      pushQueued(text);
+      pushQueued(text, currentChatId);
       writeDraft(draftKey, "");
       return;
     }
@@ -688,7 +685,7 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
                     className="corvus-pill-chip-x"
                     aria-label={tr("Cancel queued message")}
                     onClick={() => {
-                      removeQueued(i);
+                      removeQueued(i, currentChatId);
                       setDraft((d) => (d.trim() ? d : q));
                     }}
                   >

@@ -46,9 +46,8 @@ export function ChatList({
 }) {
   const currentChatId = useChatStore((s) => s.currentChatId);
 
-  const isLoading = useChatStore((s) => s.isLoading);
-  const turnChatId = useChatStore((s) => s.turnChatId);
-  const waitingId = useChatStore((s) => s.waitingChatId);
+  const runningChats = useChatStore((s) => s.runningChats);
+  const waitingIds = useChatStore((s) => s.waitingChatIds);
   const unread = useUnreadChats(plugin);
   const panel = usePanel();
 
@@ -147,8 +146,8 @@ export function ChatList({
       {chats.map((c) => {
         const st = actionStatus(c);
         const alertKind = chatAlert({
-          waiting: waitingId === c.id,
-          running: isLoading && turnChatId === c.id,
+          waiting: Boolean(waitingIds[c.id]),
+          running: Boolean(runningChats[c.id]),
           unread: unread.has(c.id),
         });
         return (

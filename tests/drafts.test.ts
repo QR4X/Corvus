@@ -50,32 +50,33 @@ describe("drafts", () => {
 
 describe("message queue", () => {
   beforeEach(() => {
-    useChatStore.setState({ queued: [] });
+    useChatStore.setState({ queuedByChat: {}, currentChatId: "chat-a" });
   });
 
   it("keeps both queued messages in order", () => {
     st().pushQueued("first");
     st().pushQueued("second");
-    expect(st().queued).toEqual(["first", "second"]);
+    expect(st().queuedByChat["chat-a"]).toEqual(["first", "second"]);
   });
 
   it("removing drops only that message", () => {
     st().pushQueued("a");
     st().pushQueued("b");
     st().removeQueued(0);
-    expect(st().queued).toEqual(["b"]);
+    expect(st().queuedByChat["chat-a"]).toEqual(["b"]);
   });
 
   it("clearing empties the queue", () => {
     st().pushQueued("a");
     st().pushQueued("b");
     st().clearQueued();
-    expect(st().queued).toEqual([]);
+    expect(st().queuedByChat["chat-a"]).toBeUndefined();
   });
 
-  it("a new chat starts with an empty queue", () => {
+  it("a new chat starts with an empty queue without dropping the previous chat's queue", () => {
     st().pushQueued("leftover?");
     st().newChat();
-    expect(st().queued).toEqual([]);
+    expect(st().queuedByChat[NEW_CHAT_DRAFT]).toBeUndefined();
+    expect(st().queuedByChat["chat-a"]).toEqual(["leftover?"]);
   });
 });

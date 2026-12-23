@@ -92,8 +92,8 @@ export function App({
           if (!chatId) return;
           const st = useChatStore.getState();
           if (st.currentChatId === chatId) return;
-          if (st.background?.chatId === chatId) {
-            await session.load({ id: chatId, mode: st.background.mode });
+          if (st.backgrounds[chatId]) {
+            await session.load({ id: chatId, mode: st.backgrounds[chatId].mode });
             return;
           }
           const all = plugin.chats.list ?? (await plugin.chats.load());
