@@ -5394,6 +5394,43 @@ input[type="range"].corvus-slider::-webkit-slider-thumb {
   opacity: 0.5;
 }
 
+.corvus-root .corvus-voice-meter {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--corvus-2);
+}
+
+.corvus-root .corvus-voice-rec {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
+}
+
+.corvus-root .corvus-voice-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--corvus-r-pill);
+  background-color: var(--color-red);
+  animation: corvus-voice-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes corvus-voice-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
 .corvus-root .corvus-voice-wave {
   flex: 1 1 auto;
   min-width: 0;
@@ -5411,7 +5448,11 @@ input[type="range"].corvus-slider::-webkit-slider-thumb {
   max-width: 3px;
   border-radius: var(--corvus-r-pill);
   background-color: var(--text-muted);
-  transition: height 90ms linear;
+  transition: height 60ms ease-out;
+}
+
+.corvus-root .corvus-voice-bar.is-active {
+  background-color: var(--corvus-accent);
 }
 
 .corvus-root .corvus-voice-working {

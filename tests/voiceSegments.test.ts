@@ -4,7 +4,10 @@ import {
   MIN_SEGMENT_MS,
   SILENCE_MS,
   bestAudioMime,
+  formatVoiceDuration,
   joinTranscripts,
+  meterLevel,
+  promptTail,
   shouldRotate,
 } from "../src/ui/voiceSegments";
 import { WAV_SAMPLE_RATE, downsampleTo16k, encodeWav } from "../src/ui/pcmWav";
@@ -121,5 +124,43 @@ describe("pcmWav", () => {
     expect(view.getInt16(46, true)).toBe(1000);
     expect(view.getInt16(48, true)).toBe(-1000);
     expect(view.getInt16(50, true)).toBe(32767);
+  });
+});
+
+describe("meterLevel and formatVoiceDuration", () => {
+  it("keeps silence at zero and boosts typical speech RMS into visible bar heights", () => {
+    expect(meterLevel(0)).toBe(0);
+    expect(meterLevel(0.005)).toBe(0);
+    expect(meterLevel(0.03)).toBeGreaterThan(0.4);
+    expect(meterLevel(0.06)).toBeGreaterThan(0.7);
+    expect(meterLevel(0.5)).toBe(1);
+  });
+
+  it("formats elapsed recording seconds as m:ss", () => {
+    expect(formatVoiceDuration(0)).toBe("0:00");
+    expect(formatVoiceDuration(5.9)).toBe("0:05");
+    expect(formatVoiceDuration(65)).toBe("1:05");
+  });
+});
+
+describe("pause-chunking cadence and promptTail", () => {
+  it("rotates at 10s on a 900ms pause and caps continuous speech at 30s", () => {
+    expect(shouldRotate({ durationMs: 9000, silenceMs: 2000 })).toBe(false);
+    expect(shouldRotate({ durationMs: 10000, silenceMs: 900 })).toBe(true);
+    expect(shouldRotate({ durationMs: 29999, silenceMs: 0 })).toBe(false);
+    expect(shouldRotate({ durationMs: 30000, silenceMs: 0 })).toBe(true);
+  });
+
+  it("returns undefined when no prior transcript exists and trims long context on a word boundary", () => {
+    expect(promptTail([])).toBeUndefined();
+    expect(promptTail([undefined, "   "])).toBeUndefined();
+    expect(promptTail(["Hello Corvus"])).toBe("Hello Corvus");
+
+    const tail = promptTail(
+      ["First segment about Obsidian plugins", "second segment mentioning WakeLock and Whisper"],
+      32
+    );
+    expect(tail).toBe("mentioning WakeLock and Whisper");
+    expect(tail!.length).toBeLessThanOrEqual(32);
   });
 });

@@ -129,6 +129,7 @@ export interface BackgroundRun {
 interface ChatState {
   messages: ChatMessage[];
   isLoading: boolean;
+  isVoiceActive: boolean;
 
   loadingChat: boolean;
 
@@ -212,6 +213,7 @@ interface ChatState {
   selectOption: (messageId: string, optionIndex: number) => void;
   clearMessages: () => void;
   setLoading: (loading: boolean) => void;
+  setVoiceActive: (active: boolean) => void;
 
   setTurnChatId: (id: string | null) => void;
 
@@ -306,6 +308,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   attachments: [],
   queued: [],
   isLoading: false,
+  isVoiceActive: false,
   loadingChat: false,
   tokensIn: 0,
   tokensOut: 0,
@@ -517,6 +520,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         : { ...BASE_RESET }
     ),
   setLoading: (loading) => set({ isLoading: loading }),
+  setVoiceActive: (active) => set({ isVoiceActive: active }),
   setTurnChatId: (id) => set({ turnChatId: id }),
   setWaitingChatId: (id) => set({ waitingChatId: id }),
   setPendingAsk: (ask) => set({ pendingAsk: ask }),

@@ -1,9 +1,15 @@
 import { useChatStore } from "../store/chat";
 
+export interface NativeKeepAwake {
+  keepAwake(): Promise<void>;
+  allowSleep(): Promise<void>;
+}
+
 export interface WakeLockEnv {
   wakeLock?: {
     request(type: "screen"): Promise<WakeLockSentinel>;
   };
+  keepAwake?: NativeKeepAwake;
   document: {
     visibilityState: string;
     addEventListener(type: "visibilitychange", cb: () => void): void;
@@ -23,11 +29,29 @@ interface WakeLockWatch {
   dispose(): void;
 }
 
+function detectNativeKeepAwake(): NativeKeepAwake | undefined {
+  const cap = (
+    globalThis as {
+      Capacitor?: { Plugins?: { KeepAwake?: Partial<NativeKeepAwake> } };
+    }
+  ).Capacitor;
+  const plugin = cap?.Plugins?.KeepAwake;
+  if (
+    plugin &&
+    typeof plugin.keepAwake === "function" &&
+    typeof plugin.allowSleep === "function"
+  ) {
+    return plugin as NativeKeepAwake;
+  }
+  return undefined;
+}
+
 export function browserEnv(
   nav: { wakeLock?: WakeLockEnv["wakeLock"] } = navigator,
-  doc: WakeLockEnv["document"] = document
+  doc: WakeLockEnv["document"] = document,
+  keepAwake: NativeKeepAwake | undefined = detectNativeKeepAwake()
 ): WakeLockEnv {
-  return { wakeLock: nav.wakeLock, document: doc };
+  return { wakeLock: nav.wakeLock, keepAwake, document: doc };
 }
 
 export function watchWakeLock(
@@ -35,6 +59,7 @@ export function watchWakeLock(
   env: WakeLockEnv = browserEnv()
 ): WakeLockWatch {
   let sentinel: WakeLockSentinel | null = null;
+  let nativeHeld = false;
 
   let generation = 0;
 
@@ -43,35 +68,64 @@ export function watchWakeLock(
     const s = sentinel;
     sentinel = null;
     if (s) void s.release().catch(() => {});
+    if (nativeHeld) {
+      nativeHeld = false;
+      void env.keepAwake?.allowSleep().catch(() => {});
+    }
   };
 
-  const acquire = async (): Promise<void> => {
-    if (sentinel || !env.wakeLock) return;
+  const acquire = (): void => {
     const g = generation;
-    try {
-      const s = await env.wakeLock.request("screen");
-      if (g !== generation) return; 
-      sentinel = s;
-      s.addEventListener("release", () => {
-
-        if (sentinel === s) sentinel = null;
-      });
-    } catch {
-      sentinel = null; 
+    if (env.keepAwake && !nativeHeld) {
+      void env.keepAwake.keepAwake().then(
+        () => {
+          if (g !== generation) {
+            void env.keepAwake?.allowSleep().catch(() => {});
+          } else {
+            nativeHeld = true;
+          }
+        },
+        () => {
+          nativeHeld = false;
+        }
+      );
     }
+    if (sentinel || !env.wakeLock) return;
+    void env.wakeLock.request("screen").then(
+      (s) => {
+        if (g !== generation) {
+          void s.release().catch(() => {});
+          return;
+        }
+        sentinel = s;
+        s.addEventListener("release", () => {
+
+          if (sentinel === s) sentinel = null;
+        });
+      },
+      () => {
+        sentinel = null;
+      }
+    );
   };
 
   const recheck = (): void => {
-    const writing = useChatStore.getState().isLoading;
-    if (!writing || !enabled() || env.document.visibilityState !== "visible") {
+    const state = useChatStore.getState();
+    const active = state.isLoading || state.isVoiceActive;
+    if (!active || !enabled() || env.document.visibilityState !== "visible") {
       release();
       return;
     }
-    void acquire();
+    acquire();
   };
 
   const noStore = useChatStore.subscribe((state, prev) => {
-    if (state.isLoading !== prev.isLoading) recheck();
+    if (
+      state.isLoading !== prev.isLoading ||
+      state.isVoiceActive !== prev.isVoiceActive
+    ) {
+      recheck();
+    }
   });
   env.document.addEventListener("visibilitychange", recheck);
 
