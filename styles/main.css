@@ -264,6 +264,8 @@ body {
   --corvus-canvas: var(--background-primary);
   
   --corvus-raised: color-mix(in srgb, var(--text-normal) 4%, var(--corvus-canvas));
+  --corvus-user-bg: color-mix(in srgb, var(--corvus-accent) 11%, var(--corvus-raised));
+  --corvus-user-border: color-mix(in srgb, var(--corvus-accent) 26%, var(--corvus-hairline));
   
   --corvus-sheet-bg: color-mix(in srgb, var(--text-normal) 3%, var(--corvus-canvas));
   
@@ -282,6 +284,8 @@ body.theme-dark {
   --corvus-mode-vault: var(--color-green, #38b87c);
   --corvus-mode-agent: var(--color-orange, #e5a03c);
   --corvus-canvas: var(--background-secondary);
+  --corvus-user-bg: color-mix(in srgb, var(--corvus-accent) 16%, var(--corvus-raised));
+  --corvus-user-border: color-mix(in srgb, var(--corvus-accent) 32%, var(--corvus-hairline));
   --corvus-thumb: color-mix(in srgb, var(--text-normal) 16%, var(--corvus-canvas));
   --corvus-e1: none;
   --corvus-e2: none;
@@ -2675,13 +2679,29 @@ body.is-mobile .corvus-root {
 
 .corvus-root .corvus-msg-user {
   align-self: flex-end;
-  max-width: 85%;
-  padding: var(--corvus-3) var(--corvus-4);
+  max-width: min(82%, 34rem);
+  margin-top: var(--corvus-3);
+  padding: 10px 14px;
+  border: 1px solid var(--corvus-user-border);
+  border-radius: 14px 14px 4px 14px;
+  background-color: var(--corvus-user-bg);
+  color: var(--text-normal);
   font-size: var(--font-ui-medium);
+  font-weight: 400;
   line-height: 1.5;
-  border-radius: var(--corvus-r-lg);
-  border-bottom-right-radius: var(--corvus-r-sm);
-  background-color: var(--corvus-raised);
+}
+
+.corvus-root .corvus-msg-user:first-child {
+  margin-top: 0;
+}
+
+body.is-mobile .corvus-root .corvus-msg-user {
+  max-width: 86%;
+}
+
+.corvus-root .corvus-msg-ai {
+  align-self: stretch;
+  padding-inline: 2px;
 }
 
 .corvus-root .corvus-msg-attachments {
@@ -2719,6 +2739,13 @@ body.is-mobile .corvus-root {
   max-height: 82vh;
   margin: 0 auto;
   border-radius: 8px;
+}
+
+.corvus-root .corvus-msg-error {
+  padding: 10px 14px;
+  border-left: 2px solid var(--text-error);
+  border-radius: 0 var(--corvus-r-md) var(--corvus-r-md) 0;
+  background-color: color-mix(in srgb, var(--text-error) 8%, transparent);
 }
 
 .corvus-root .corvus-msg-error .corvus-msg-text {
@@ -7701,28 +7728,6 @@ body.is-mobile .corvus-root .corvus-composer {
   padding-left: 14px;
   padding-right: 14px;
   gap: 14px;
-}
-
-.corvus-root .corvus-msg-user {
-  align-self: stretch;
-  max-width: 100%;
-  padding: 12px 0 6px;
-  border-radius: 0;
-  border-top: 1px solid var(--corvus-hairline);
-  background-color: transparent;
-  font-size: calc(var(--font-ui-medium) * 1.04);
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.45;
-}
-
-.corvus-root .corvus-msg-user:first-child {
-  border-top: 0;
-  padding-top: 4px;
-}
-
-.corvus-root .corvus-msg-attachments {
-  justify-content: flex-start;
 }
 
 .corvus-root .corvus-starter {
