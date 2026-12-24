@@ -6,6 +6,8 @@ import {
   SILENCE_LEVEL,
   bestAudioMime,
   joinTranscripts,
+  meterLevel,
+  promptTail,
   shouldRotate,
 } from "./voiceSegments";
 import { tr } from "../i18n/tr";
@@ -85,6 +87,7 @@ export function useVoice(opts: VoiceOptions): Voice {
 
   const analyserRef = useRef<AnalyserNode | null>(null);
   const bufRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+  const pcmRmsRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const tickRef = useRef<number | null>(null);
   const levelTimerRef = useRef<number | null>(null);
@@ -149,6 +152,7 @@ export function useVoice(opts: VoiceOptions): Voice {
     audioCtxRef.current = null;
     analyserRef.current = null;
     bufRef.current = null;
+    pcmRmsRef.current = 0;
     recRef.current = null;
   }, []);
 
@@ -157,21 +161,29 @@ export function useVoice(opts: VoiceOptions): Voice {
   const readLevel = useCallback(() => {
     const analyser = analyserRef.current;
     const buf = bufRef.current;
-    if (!analyser || !buf) return null;
-    analyser.getByteTimeDomainData(buf);
-    let sum = 0;
-    for (const v of buf) {
-      const d = (v - 128) / 128;
-      sum += d * d;
+    const pcmRms = pcmRmsRef.current;
+    pcmRmsRef.current = 0;
+    let analyserRms = 0;
+    if (analyser && buf) {
+      analyser.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) {
+        const d = (v - 128) / 128;
+        sum += d * d;
+      }
+      analyserRms = Math.sqrt(sum / buf.length);
+    } else if (!pcmModeRef.current) {
+      return null;
     }
-    const level = Math.min(1, Math.sqrt(sum / buf.length) * 3);
-    if (level < SILENCE_LEVEL) {
+    const rms = Math.max(analyserRms, pcmRms);
+    const rawLevel = Math.min(1, rms * 3);
+    if (rawLevel < SILENCE_LEVEL) {
       if (silenceSinceRef.current === null)
         silenceSinceRef.current = Date.now();
     } else {
       silenceSinceRef.current = null;
     }
-    return level;
+    return meterLevel(rms);
   }, []);
 
   const publish = useCallback(() => {
@@ -179,12 +191,13 @@ export function useVoice(opts: VoiceOptions): Voice {
     optsRef.current.onTranscript(joinTranscripts(finalsRef.current, ""));
   }, []);
 
-  const upload = useCallback(async (seg: Segment) => {
+  const upload = useCallback(async (seg: Segment, index: number) => {
     const common = {
       apiKey: optsRef.current.apiKey(),
       provider: optsRef.current.provider?.(),
       model: optsRef.current.model(),
       language: optsRef.current.language() || undefined,
+      prompt: promptTail(finalsRef.current.slice(0, index)),
     };
     if (seg.kind === "pcm") {
       return transcribeAudio({
@@ -206,7 +219,7 @@ export function useVoice(opts: VoiceOptions): Voice {
       const seg = segsRef.current[i];
       if (!seg || seg.chunks.length === 0) return;
       try {
-        const text = await upload(seg);
+        const text = await upload(seg, i);
         finalsRef.current[i] = text.trim();
         failedRef.current.delete(i);
         if (failedRef.current.size === 0) lastErrorRef.current = null;
@@ -359,6 +372,7 @@ export function useVoice(opts: VoiceOptions): Voice {
     silenceSinceRef.current = null;
     analyserRef.current = null;
     bufRef.current = null;
+    pcmRmsRef.current = 0;
     discardedRef.current = false;
     rotatingRef.current = false;
     setSeconds(0);
@@ -385,6 +399,14 @@ export function useVoice(opts: VoiceOptions): Voice {
 
         const pushSamples = (input: Float32Array) => {
           if (!activeRef.current || discardedRef.current) return;
+          let sum = 0;
+          for (let i = 0; i < input.length; i++) {
+            sum += input[i] * input[i];
+          }
+          if (input.length > 0) {
+            const rms = Math.sqrt(sum / input.length);
+            if (rms > pcmRmsRef.current) pcmRmsRef.current = rms;
+          }
           const seg = segsRef.current[currentSegRef.current];
           if (!seg || seg.kind !== "pcm") return;
           const pcm = downsampleTo16k(input, ctx.sampleRate);
@@ -498,12 +520,12 @@ export function useVoice(opts: VoiceOptions): Voice {
       if (activeRef.current) readLevel();
     }, LEVEL_MS);
 
-    if (analyserRef.current) {
+    if (analyserRef.current || pcmReady) {
       let last = 0;
       const sample = () => {
         rafRef.current = window.requestAnimationFrame(sample);
         const now = performance.now();
-        if (now - last < 90) return;
+        if (now - last < LEVEL_MS) return;
         last = now;
         const level = readLevel();
         if (level !== null) setLevels((prev) => [...prev, level].slice(-LEVEL_SLOTS));

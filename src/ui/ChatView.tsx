@@ -502,18 +502,24 @@ ${tr("Open Settings › Providers to add it, then run the connection test.")}`,
     if (arming || voice.state !== "idle") return;
     setLiveText("");
     setArming(true);
+    useChatStore.getState().setVoiceActive(true);
     screen();
     const ok = await voice.start();
     if (!ok) {
       setArming(false);
+      useChatStore.getState().setVoiceActive(false);
       warn();
     } else {
       screen();
     }
   };
   useEffect(() => {
-    if (voice.state === "idle") setArming(false);
+    if (voice.state === "idle") {
+      setArming(false);
+      useChatStore.getState().setVoiceActive(false);
+    }
   }, [voice.state]);
+  useEffect(() => () => useChatStore.getState().setVoiceActive(false), []);
 
   useEffect(() => {
     setModelQuery("");

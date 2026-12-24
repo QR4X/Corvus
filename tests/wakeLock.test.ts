@@ -162,3 +162,40 @@ describe("browserEnv", () => {
     expect(env.document).toBe(doc);
   });
 });
+
+describe("watchWakeLock voice and native KeepAwake", () => {
+  afterEach(() => {
+    useChatStore.setState({ isLoading: false, isVoiceActive: false });
+  });
+
+  it("holds the screen wake lock while voice recording or transcription is active", async () => {
+    const env = fakeEnv();
+    const watcher = watchWakeLock(() => true, env);
+    useChatStore.setState({ isVoiceActive: true });
+    await vi.waitFor(() => expect(env.requests).toEqual(["screen"]), { interval: 5 });
+    useChatStore.setState({ isVoiceActive: false });
+    await vi.waitFor(() => expect(env.releases).toEqual(["screen"]), { interval: 5 });
+    watcher.dispose();
+  });
+
+  it("uses native Capacitor KeepAwake when present alongside or without navigator.wakeLock", async () => {
+    const keepCalls: string[] = [];
+    const env = fakeEnv({
+      wakeLock: undefined,
+      keepAwake: {
+        keepAwake: async () => {
+          keepCalls.push("keep");
+        },
+        allowSleep: async () => {
+          keepCalls.push("allow");
+        },
+      },
+    });
+    const watcher = watchWakeLock(() => true, env);
+    useChatStore.setState({ isVoiceActive: true });
+    await vi.waitFor(() => expect(keepCalls).toEqual(["keep"]), { interval: 5 });
+    useChatStore.setState({ isVoiceActive: false });
+    await vi.waitFor(() => expect(keepCalls).toEqual(["keep", "allow"]), { interval: 5 });
+    watcher.dispose();
+  });
+});
