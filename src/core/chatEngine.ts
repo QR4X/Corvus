@@ -45,6 +45,9 @@ export async function streamReply(
   const {
     plugin,
     t,
+    chatId,
+    persona,
+    instructions,
     abortRef,
     activeProviderId,
     activeProvider,
@@ -54,17 +57,24 @@ export async function streamReply(
     useVault,
     resolveStyleInstruction,
   } = ctx;
-  const {
-    addMessage,
-    appendToMessage,
-    updateActivity,
-    setLoading,
-    setStreamingMessageId,
-    addUsage,
-    startStreamTimer,
-    tickStreamTokens,
-    endStreamTimer,
-  } = useChatStore.getState();
+  const addMessage = (
+    msg: Parameters<ReturnType<typeof useChatStore.getState>["addMessage"]>[0]
+  ) => useChatStore.getState().addMessage(msg, chatId);
+  const appendToMessage = (id: string, text: string) =>
+    useChatStore.getState().appendToMessage(id, text, chatId);
+  const updateActivity = (
+    id: string,
+    patch: Parameters<ReturnType<typeof useChatStore.getState>["updateActivity"]>[1],
+    contentPatch?: string
+  ) => useChatStore.getState().updateActivity(id, patch, contentPatch, chatId);
+  const setStreamingMessageId = (id: string | null) =>
+    useChatStore.getState().setStreamingMessageId(id, chatId);
+  const addUsage = (input: number, output: number) =>
+    useChatStore.getState().addUsage(input, output, chatId);
+  const startStreamTimer = () => useChatStore.getState().startStreamTimer(chatId);
+  const tickStreamTokens = (chunk: string) =>
+    useChatStore.getState().tickStreamTokens(chunk, chatId);
+  const endStreamTimer = () => useChatStore.getState().endStreamTimer(chatId);
 
   if (reportMissingCredential(ctx)) return;
 
@@ -92,7 +102,7 @@ export async function streamReply(
       doneText: t.ai.thinking,
     },
   });
-  setLoading(true);
+  useChatStore.getState().startTurn(chatId);
 
   const controller = new AbortController();
   abortRef.current = controller;
@@ -100,7 +110,7 @@ export async function streamReply(
   let responseId: string | null = null;
   let thoughtId: string | null = null;
   const thoughtBatch = createDeltaBatcher((text) => {
-    if (thoughtId) useChatStore.getState().appendThought(thoughtId, text);
+    if (thoughtId) useChatStore.getState().appendThought(thoughtId, text, chatId);
   });
   const contentBatch = createDeltaBatcher((text) => {
     if (responseId) appendToMessage(responseId, text);
@@ -121,19 +131,19 @@ export async function streamReply(
       plugin.settings.agentInstructionsPath
     );
     const fullSystem = buildChatSystemPrompt({
-      persona: useChatStore.getState().sessionPersona,
+      persona,
       base: t.systemPrompt.base,
       vaultSuffix: t.systemPrompt.vaultQaSuffix,
       vaultBlock: vaultContextBlock,
       noteBlock: noteContextBlock,
-      instructions: useChatStore.getState().sessionInstructions,
+      instructions,
       styleInstruction: resolveStyleInstruction(),
       agentMd: agentMdBlock,
     });
     const history: ProviderMessage[] = [
       { role: "system", content: fullSystem },
       ...storeMessagesToProvider(
-        useChatStore.getState().messages,
+        useChatStore.getState().getChatMessages(chatId),
         userAttachments
       ),
     ];
@@ -175,7 +185,7 @@ export async function streamReply(
       controller.signal,
       (reasoningDelta) => {
         if (responseId !== null) {
-          useChatStore.getState().appendReasoning(responseId, reasoningDelta);
+          useChatStore.getState().appendReasoning(responseId, reasoningDelta, chatId);
           return;
         }
         if (thoughtId === null) {
@@ -207,7 +217,7 @@ export async function streamReply(
         isError: true,
       });
       if (response.finishReason === "length" || response.streamCompleted === false) {
-        useChatStore.getState().setTruncated(responseId ?? errorId, true);
+        useChatStore.getState().setTruncated(responseId ?? errorId, true, chatId);
       }
       return;
     }
@@ -228,7 +238,7 @@ export async function streamReply(
       lastOutputTokens > 0 &&
       lastOutputTokens >= sentMaxTokens * 0.95
     ) {
-      useChatStore.getState().setTruncated(responseId, true);
+      useChatStore.getState().setTruncated(responseId, true, chatId);
     }
 
   } catch (err) {
@@ -241,7 +251,7 @@ export async function streamReply(
         });
       } else {
 
-        useChatStore.getState().setTruncated(responseId, true);
+        useChatStore.getState().setTruncated(responseId, true, chatId);
       }
     } else {
       if (responseId === null) {
@@ -264,8 +274,8 @@ export async function streamReply(
       });
     }
   } finally {
-    setLoading(false);
     setStreamingMessageId(null);
+    useChatStore.getState().endTurn(chatId);
     abortRef.current = null;
   }
 }

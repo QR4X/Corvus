@@ -38,7 +38,7 @@ beforeEach(() => {
     corvusVisible: true,
     activeScreen: "chat",
     currentChatId: "chat-1",
-    background: null,
+    backgrounds: {},
   });
 });
 

@@ -38,7 +38,7 @@ export function History({
   const [searchOpen, setSearchOpen] = useState(false);
   const chats = useChatSummaries(plugin);
   const unread = useUnreadChats(plugin);
-  const waitingId = useChatStore((s) => s.waitingChatId);
+  const waitingIds = useChatStore((s) => s.waitingChatIds);
 
   const tabs = moduleSegments(chats);
 
@@ -76,7 +76,7 @@ export function History({
               label: s.label,
               dot:
                 alertCount(chats, s.id, {
-                  waitingId,
+                  waitingIds,
                   unread,
                 }) > 0,
             }))}

@@ -121,9 +121,17 @@ export interface BackgroundRun {
   provider: string;
   model: string;
   effort: string;
+  persona?: string;
+  instructions?: string;
+  starred?: boolean;
+  vault?: boolean | null;
   messages: ChatMessage[];
   tokensIn: number;
   tokensOut: number;
+}
+
+export interface RunningChatState {
+  streamingMessageId: string | null;
 }
 
 interface ChatState {
@@ -162,11 +170,11 @@ interface ChatState {
 
   attachments: MessageAttachment[];
 
-  queued: string[];
+  queuedByChat: Record<string, string[]>;
 
-  background: BackgroundRun | null;
+  backgrounds: Record<string, BackgroundRun>;
 
-  turnChatId: string | null;
+  runningChats: Record<string, RunningChatState>;
 
   viewScrollTop: number;
   viewChatId: string | null;
@@ -174,34 +182,36 @@ interface ChatState {
   resumeScroll: number | null;
   resumeMessageId: string | null;
 
-  waitingChatId: string | null;
+  waitingChatIds: Record<string, true>;
 
-  pendingAsk: PendingAsk | null;
+  pendingAsks: Record<string, PendingAsk>;
 
   corvusVisible: boolean;
 
   activeScreen: string;
 
   currentChatStarred: boolean;
-  addMessage: (msg: NewMessageInput) => string;
+  getChatMessages: (chatId?: string | null) => ChatMessage[];
+  addMessage: (msg: NewMessageInput, chatId?: string | null) => string;
   removeMessage: (id: string) => void;
-  appendToMessage: (id: string, text: string) => void;
-  appendReasoning: (id: string, text: string) => void;
-  appendThought: (id: string, text: string) => void;
+  appendToMessage: (id: string, text: string, chatId?: string | null) => void;
+  appendReasoning: (id: string, text: string, chatId?: string | null) => void;
+  appendThought: (id: string, text: string, chatId?: string | null) => void;
 
   updateActivity: (
     id: string,
     patch: Partial<ActivityMeta>,
-    contentPatch?: string
+    contentPatch?: string,
+    chatId?: string | null
   ) => void;
 
   markUndone: (id: string) => void;
 
   setReaction: (id: string, reaction: "like" | "dislike" | null) => void;
 
-  setAgentSteps: (id: string, steps: AIToolStep[]) => void;
+  setAgentSteps: (id: string, steps: AIToolStep[], chatId?: string | null) => void;
 
-  setTruncated: (id: string, truncated: boolean) => void;
+  setTruncated: (id: string, truncated: boolean, chatId?: string | null) => void;
 
   beginVariant: (id: string) => void;
 
@@ -215,11 +225,15 @@ interface ChatState {
   setLoading: (loading: boolean) => void;
   setVoiceActive: (active: boolean) => void;
 
-  setTurnChatId: (id: string | null) => void;
+  startTurn: (chatId: string) => void;
 
-  setWaitingChatId: (id: string | null) => void;
+  endTurn: (chatId: string) => void;
 
-  setPendingAsk: (ask: PendingAsk | null) => void;
+  setWaitingChat: (chatId: string | null, waiting: boolean) => void;
+
+  setPendingAsk: (ask: PendingAsk) => void;
+
+  clearPendingAsk: (id: string) => void;
 
   setCorvusVisible: (visible: boolean) => void;
 
@@ -229,19 +243,19 @@ interface ChatState {
 
   detachTurn: (run: BackgroundRun) => void;
 
-  attachTurn: () => BackgroundRun | null;
+  attachTurn: (chatId: string) => BackgroundRun | null;
 
-  clearBackground: () => void;
+  dropBackground: (chatId: string) => void;
   setLoadingChat: (loading: boolean) => void;
-  addUsage: (input: number, output: number) => void;
+  addUsage: (input: number, output: number, chatId?: string | null) => void;
   resetUsage: () => void;
-  setStreamingMessageId: (id: string | null) => void;
+  setStreamingMessageId: (id: string | null, chatId?: string | null) => void;
 
-  startStreamTimer: () => void;
+  startStreamTimer: (chatId?: string | null) => void;
 
-  tickStreamTokens: (chunk: string) => void;
+  tickStreamTokens: (chunk: string, chatId?: string | null) => void;
 
-  endStreamTimer: () => void;
+  endStreamTimer: (chatId?: string | null) => void;
   lockSession: (provider: string, model: string, mode?: string) => void;
   unlockSession: () => void;
   setSessionMode: (mode: string) => void;
@@ -257,10 +271,10 @@ interface ChatState {
   newChat: () => void;
 
   setDraft: (key: string, text: string) => void;
-  pushQueued: (text: string) => void;
-  removeQueued: (index: number) => void;
-  clearQueued: () => void;
-  drainQueued: () => string[];
+  pushQueued: (text: string, chatId?: string | null) => void;
+  removeQueued: (index: number, chatId?: string | null) => void;
+  clearQueued: (chatId?: string | null) => void;
+  drainQueued: (chatId?: string | null) => string[];
   addAttachment: (att: MessageAttachment) => void;
   removeAttachment: (index: number) => void;
   setAttachments: (atts: MessageAttachment[]) => void;
@@ -275,19 +289,30 @@ function makeId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function writeToTurn(
+function writeToChat(
   state: ChatState,
+  chatId: string | null | undefined,
   update: (msgs: ChatMessage[]) => ChatMessage[]
 ): Partial<ChatState> {
-  const bg = state.background;
-  if (!bg) return { messages: update(state.messages) };
-  return { background: { ...bg, messages: update(bg.messages) } };
+  if (chatId) {
+    const bg = state.backgrounds[chatId];
+    if (bg) {
+      return {
+        backgrounds: {
+          ...state.backgrounds,
+          [chatId]: { ...bg, messages: update(bg.messages) },
+        },
+      };
+    }
+    if (state.currentChatId !== chatId) return {};
+    return { messages: update(state.messages) };
+  }
+  return { messages: update(state.messages) };
 }
 
 const BASE_RESET = {
   messages: [] as ChatMessage[],
   attachments: [] as MessageAttachment[],
-  queued: [] as string[],
   isLoading: false,
   tokensIn: 0,
   tokensOut: 0,
@@ -302,11 +327,17 @@ const BASE_RESET = {
 
 export const NEW_CHAT_DRAFT = "__new__";
 
+export const EMPTY_QUEUED: readonly string[] = [];
+
+function queueKey(state: ChatState, chatId?: string | null): string {
+  return chatId ?? state.currentChatId ?? NEW_CHAT_DRAFT;
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   messages: [],
   drafts: {},
   attachments: [],
-  queued: [],
+  queuedByChat: {},
   isLoading: false,
   isVoiceActive: false,
   loadingChat: false,
@@ -323,22 +354,31 @@ export const useChatStore = create<ChatState>((set, get) => ({
   sessionPersona: "",
   sessionInstructions: "",
   currentChatId: null,
-  background: null,
-  turnChatId: null,
+  backgrounds: {},
+  runningChats: {},
   viewScrollTop: 0,
   viewChatId: null,
   resumeScroll: null,
   resumeMessageId: null,
-  waitingChatId: null,
-  pendingAsk: null,
+  waitingChatIds: {},
+  pendingAsks: {},
   corvusVisible: false,
   activeScreen: "chat",
   currentChatTitle: "",
   currentChatStarred: false,
-  addMessage: (msg) => {
+  getChatMessages: (chatId) => {
+    const state = get();
+    if (chatId) {
+      const bg = state.backgrounds[chatId];
+      if (bg) return bg.messages;
+      if (state.currentChatId !== chatId) return [];
+    }
+    return state.messages;
+  },
+  addMessage: (msg, chatId) => {
     const id = makeId();
     set((state) =>
-      writeToTurn(state, (ms) => [
+      writeToChat(state, chatId, (ms) => [
         ...ms,
         { ...msg, id, timestamp: Date.now() },
       ])
@@ -350,9 +390,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       messages: state.messages.filter((m) => m.id !== id),
     })),
 
-  appendToMessage: (id, text) =>
+  appendToMessage: (id, text, chatId) =>
     set((state) =>
-      writeToTurn(state, (ms) =>
+      writeToChat(state, chatId, (ms) =>
         ms.map((m) => {
           if (m.id !== id) return m;
           if (m.type === "ai-options") return m;
@@ -361,9 +401,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       )
     ),
 
-  appendReasoning: (id, text) =>
+  appendReasoning: (id, text, chatId) =>
     set((state) =>
-      writeToTurn(state, (ms) =>
+      writeToChat(state, chatId, (ms) =>
         ms.map((m) =>
           m.id === id && m.type === "ai-response"
             ? { ...m, reasoning: (m.reasoning ?? "") + text }
@@ -371,9 +411,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         )
       )
     ),
-  appendThought: (id, text) =>
+  appendThought: (id, text, chatId) =>
     set((state) =>
-      writeToTurn(state, (ms) =>
+      writeToChat(state, chatId, (ms) =>
         ms.map((m) =>
           m.id === id && m.type === "ai-comment"
             ? { ...m, thought: (m.thought ?? "") + text }
@@ -389,17 +429,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ? { ...m, activity: { ...m.activity, undone: true } }
             : m
         );
+      const bgKeys = Object.keys(state.backgrounds);
+      if (bgKeys.length === 0) {
+        return { messages: markAll(state.messages) };
+      }
+      const nextBackgrounds: Record<string, BackgroundRun> = {};
+      for (const k of bgKeys) {
+        const bg = state.backgrounds[k];
+        nextBackgrounds[k] = { ...bg, messages: markAll(bg.messages) };
+      }
       return {
         messages: markAll(state.messages),
-        ...(state.background
-          ? { background: { ...state.background, messages: markAll(state.background.messages) } }
-          : {}),
+        backgrounds: nextBackgrounds,
       };
     }),
 
-  updateActivity: (id, patch, contentPatch) =>
+  updateActivity: (id, patch, contentPatch, chatId) =>
     set((state) =>
-      writeToTurn(state, (ms) =>
+      writeToChat(state, chatId, (ms) =>
         ms.map((m) => {
           if (m.id !== id) return m;
           if (m.type !== "ai-comment") return m;
@@ -420,9 +467,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         return { ...m, reaction };
       }),
     })),
-  setAgentSteps: (id, steps) =>
+  setAgentSteps: (id, steps, chatId) =>
     set((state) =>
-      writeToTurn(state, (ms) =>
+      writeToChat(state, chatId, (ms) =>
         ms.map((m) =>
           m.id === id && m.type === "ai-response"
             ? { ...m, agentSteps: steps }
@@ -430,9 +477,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         )
       )
     ),
-  setTruncated: (id, truncated) =>
+  setTruncated: (id, truncated, chatId) =>
     set((state) =>
-      writeToTurn(state, (ms) =>
+      writeToChat(state, chatId, (ms) =>
         ms.map((m) =>
           m.id === id && m.type === "ai-response" ? { ...m, truncated } : m
         )
@@ -509,21 +556,61 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ),
     })),
   clearMessages: () =>
-
-    set((state) =>
-      state.background
+    set((state) => {
+      const hasBg = Object.keys(state.backgrounds).length > 0;
+      const hasRunning = Object.keys(state.runningChats).length > 0;
+      return hasBg || hasRunning
         ? {
             ...BASE_RESET,
-            isLoading: state.isLoading,
-            streamingMessageId: state.streamingMessageId,
+            isLoading: state.isLoading || hasRunning,
           }
-        : { ...BASE_RESET }
-    ),
+        : { ...BASE_RESET };
+    }),
   setLoading: (loading) => set({ isLoading: loading }),
   setVoiceActive: (active) => set({ isVoiceActive: active }),
-  setTurnChatId: (id) => set({ turnChatId: id }),
-  setWaitingChatId: (id) => set({ waitingChatId: id }),
-  setPendingAsk: (ask) => set({ pendingAsk: ask }),
+  startTurn: (chatId) =>
+    set((state) => ({
+      runningChats: {
+        ...state.runningChats,
+        [chatId]: state.runningChats[chatId] ?? { streamingMessageId: null },
+      },
+      isLoading: true,
+    })),
+  endTurn: (chatId) =>
+    set((state) => {
+      if (!(chatId in state.runningChats)) return state;
+      const runningChats = { ...state.runningChats };
+      delete runningChats[chatId];
+      const anyRunning = Object.keys(runningChats).length > 0;
+      return {
+        runningChats,
+        isLoading: anyRunning,
+        ...(state.currentChatId === chatId ? { streamingMessageId: null } : {}),
+      };
+    }),
+  setWaitingChat: (chatId, waiting) =>
+    set((state) => {
+      if (!chatId) return state;
+      if (waiting) {
+        if (state.waitingChatIds[chatId]) return state;
+        return { waitingChatIds: { ...state.waitingChatIds, [chatId]: true } };
+      }
+      if (!state.waitingChatIds[chatId]) return state;
+      const waitingChatIds = { ...state.waitingChatIds };
+      delete waitingChatIds[chatId];
+      return { waitingChatIds };
+    }),
+  setPendingAsk: (ask) =>
+    set((state) => ({
+      pendingAsks: { ...state.pendingAsks, [ask.id]: ask },
+    })),
+  clearPendingAsk: (id) =>
+    set((state) => {
+      if (!(id in state.pendingAsks)) return state;
+      const pendingAsks = { ...state.pendingAsks };
+      delete pendingAsks[id];
+      return { pendingAsks };
+    }),
   setCorvusVisible: (visible) => set({ corvusVisible: visible }),
   setActiveScreen: (screen) => set({ activeScreen: screen }),
   setResume: (p) =>
@@ -531,26 +618,47 @@ export const useChatStore = create<ChatState>((set, get) => ({
       resumeScroll: p.scroll ?? null,
       resumeMessageId: p.messageId ?? null,
     }),
-  detachTurn: (run) => set({ background: run }),
-  attachTurn: () => {
-    const bg: BackgroundRun | null = get().background;
-    if (bg) set({ background: null });
+  detachTurn: (run) =>
+    set((state) => ({
+      backgrounds: { ...state.backgrounds, [run.chatId]: run },
+    })),
+  attachTurn: (chatId) => {
+    const bg: BackgroundRun | null = get().backgrounds[chatId] ?? null;
+    if (bg) {
+      set((state) => {
+        const backgrounds = { ...state.backgrounds };
+        delete backgrounds[chatId];
+        return { backgrounds };
+      });
+    }
     return bg;
   },
-  clearBackground: () => set({ background: null }),
+  dropBackground: (chatId) =>
+    set((state) => {
+      if (!(chatId in state.backgrounds)) return state;
+      const backgrounds = { ...state.backgrounds };
+      delete backgrounds[chatId];
+      return { backgrounds };
+    }),
   setLoadingChat: (loading) => set({ loadingChat: loading }),
 
-  addUsage: (input, output) =>
+  addUsage: (input, output, chatId) =>
     set((state) => {
-      const bg = state.background;
-      if (bg) {
-        return {
-          background: {
-            ...bg,
-            tokensIn: bg.tokensIn + input,
-            tokensOut: bg.tokensOut + output,
-          },
-        };
+      if (chatId) {
+        const bg = state.backgrounds[chatId];
+        if (bg) {
+          return {
+            backgrounds: {
+              ...state.backgrounds,
+              [chatId]: {
+                ...bg,
+                tokensIn: bg.tokensIn + input,
+                tokensOut: bg.tokensOut + output,
+              },
+            },
+          };
+        }
+        if (state.currentChatId !== chatId) return state;
       }
       return {
         tokensIn: state.tokensIn + input,
@@ -559,13 +667,31 @@ export const useChatStore = create<ChatState>((set, get) => ({
       };
     }),
   resetUsage: () => set({ tokensIn: 0, tokensOut: 0, lastPromptTokens: 0 }),
-  setStreamingMessageId: (id) => set({ streamingMessageId: id }),
-  startStreamTimer: () =>
-    set({ streamStartedAt: Date.now(), streamTokens: 0, tokensPerSec: 0 }),
-  tickStreamTokens: (chunk) =>
+  setStreamingMessageId: (id, chatId) =>
     set((state) => {
+      const targetId = chatId ?? state.currentChatId;
+      const runningChats =
+        targetId && targetId in state.runningChats
+          ? {
+              ...state.runningChats,
+              [targetId]: { streamingMessageId: id },
+            }
+          : state.runningChats;
+      const isForeground = !chatId || state.currentChatId === chatId;
+      return {
+        runningChats,
+        ...(isForeground ? { streamingMessageId: id } : {}),
+      };
+    }),
+  startStreamTimer: (chatId) =>
+    set((state) => {
+      if (chatId && state.currentChatId !== chatId) return state;
+      return { streamStartedAt: Date.now(), streamTokens: 0, tokensPerSec: 0 };
+    }),
+  tickStreamTokens: (chunk, chatId) =>
+    set((state) => {
+      if (chatId && state.currentChatId !== chatId) return state;
       if (state.streamStartedAt === null) {
-
         const now = Date.now();
         const approx = Math.max(1, Math.ceil(chunk.length / 3.5));
         return {
@@ -583,7 +709,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         tokensPerSec: tps,
       };
     }),
-  endStreamTimer: () => set({ streamStartedAt: null }),
+  endStreamTimer: (chatId) =>
+    set((state) => {
+      if (chatId && state.currentChatId !== chatId) return state;
+      return { streamStartedAt: null };
+    }),
   lockSession: (provider, model, mode) =>
     set({
       sessionProvider: provider,
@@ -596,20 +726,48 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setSessionPersona: (persona) => set({ sessionPersona: persona }),
   setSessionInstructions: (instructions) =>
     set({ sessionInstructions: instructions }),
-  setCurrentChatId: (id) => set({ currentChatId: id }),
+  setCurrentChatId: (id) =>
+    set((state) => ({
+      currentChatId: id,
+      streamingMessageId: id ? (state.runningChats[id]?.streamingMessageId ?? null) : null,
+    })),
   setCurrentChatTitle: (title) => set({ currentChatTitle: title }),
   setCurrentChatStarred: (starred) => set({ currentChatStarred: starred }),
   setMessages: (msgs) => set({ messages: msgs }),
-  pushQueued: (text) =>
-    set((state) => ({ queued: [...state.queued, text] })),
-  removeQueued: (index) =>
-    set((state) => ({ queued: state.queued.filter((_, i) => i !== index) })),
-  clearQueued: () => set({ queued: [] }),
-  drainQueued: () => {
+  pushQueued: (text, chatId) =>
+    set((state) => {
+      const k = queueKey(state, chatId);
+      const prev = state.queuedByChat[k] ?? [];
+      return { queuedByChat: { ...state.queuedByChat, [k]: [...prev, text] } };
+    }),
+  removeQueued: (index, chatId) =>
+    set((state) => {
+      const k = queueKey(state, chatId);
+      const prev = state.queuedByChat[k];
+      if (!prev) return state;
+      const next = prev.filter((_, i) => i !== index);
+      const queuedByChat = { ...state.queuedByChat };
+      if (next.length > 0) queuedByChat[k] = next;
+      else delete queuedByChat[k];
+      return { queuedByChat };
+    }),
+  clearQueued: (chatId) =>
+    set((state) => {
+      const k = queueKey(state, chatId);
+      if (!(k in state.queuedByChat)) return state;
+      const queuedByChat = { ...state.queuedByChat };
+      delete queuedByChat[k];
+      return { queuedByChat };
+    }),
+  drainQueued: (chatId) => {
     let taken: string[] = [];
     set((state) => {
-      taken = state.queued;
-      return taken.length > 0 ? { queued: [] } : state;
+      const k = queueKey(state, chatId);
+      taken = state.queuedByChat[k] ?? [];
+      if (taken.length === 0) return state;
+      const queuedByChat = { ...state.queuedByChat };
+      delete queuedByChat[k];
+      return { queuedByChat };
     });
     return taken;
   },
@@ -630,17 +788,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return { drafts };
     }),
   newChat: () =>
-
-    set((state) => ({
-      ...BASE_RESET,
-      ...(state.background
-        ? {
-            isLoading: state.isLoading,
-            streamingMessageId: state.streamingMessageId,
-          }
-        : {}),
-      currentChatId: null,
-      currentChatTitle: "",
-      currentChatStarred: false,
-    })),
+    set((state) => {
+      const hasBg = Object.keys(state.backgrounds).length > 0;
+      const hasRunning = Object.keys(state.runningChats).length > 0;
+      return {
+        ...BASE_RESET,
+        ...(hasBg || hasRunning
+          ? {
+              isLoading: state.isLoading || hasRunning,
+            }
+          : {}),
+        currentChatId: null,
+        currentChatTitle: "",
+        currentChatStarred: false,
+      };
+    }),
 }));

@@ -16,9 +16,10 @@ beforeEach(() => {
   useChatStore.setState({
     ...initial,
     messages: [],
-    queued: [],
+    queuedByChat: {},
     drafts: {},
-    background: null,
+    backgrounds: {},
+    runningChats: {},
     currentChatId: null,
   });
 });
@@ -53,19 +54,17 @@ function setup(): ChatSession {
 describe("steering queue in the session", () => {
   it("sends messages left after the final answer as new turns exactly once", async () => {
     const s = setup();
-    vi.mocked(runAgentTurn).mockImplementation(async (_ctx, text) => {
+    vi.mocked(runAgentTurn).mockImplementation(async (ctx, text) => {
       const st = useChatStore.getState();
-      st.setLoading(true);
       if (text === "First") {
-        st.pushQueued("Second");
-        st.pushQueued("Third");
+        st.pushQueued("Second", ctx.chatId);
+        st.pushQueued("Third", ctx.chatId);
       }
-      st.addMessage({ type: "ai-response", content: `Re: ${text}` });
-      st.setLoading(false);
+      st.addMessage({ type: "ai-response", content: `Re: ${text}` }, ctx.chatId);
     });
     await s.send("First");
     expect(vi.mocked(runAgentTurn).mock.calls.map((c) => c[1])).toEqual(["First", "Second", "Third"]);
-    expect(useChatStore.getState().queued).toEqual([]);
+    expect(useChatStore.getState().queuedByChat).toEqual({});
     expect(
       useChatStore.getState().messages.filter((m) => m.type === "user").map((m) => m.content)
     ).toEqual(["First", "Second", "Third"]);
@@ -75,12 +74,12 @@ describe("steering queue in the session", () => {
     const s = setup();
     const st = useChatStore.getState();
     st.setCurrentChatId("chat-1");
-    st.setTurnChatId("chat-1");
+    st.startTurn("chat-1");
     st.setDraft("chat-1", "Typing");
-    st.pushQueued("Also B");
-    st.pushQueued("Skip C");
+    st.pushQueued("Also B", "chat-1");
+    st.pushQueued("Skip C", "chat-1");
     s.stop();
-    expect(useChatStore.getState().queued).toEqual([]);
+    expect(useChatStore.getState().queuedByChat["chat-1"]).toBeUndefined();
     expect(useChatStore.getState().drafts["chat-1"]).toBe("Typing\n\nAlso B\n\nSkip C");
   });
 });

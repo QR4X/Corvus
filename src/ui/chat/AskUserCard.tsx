@@ -6,16 +6,20 @@ import { Icon } from "../Icon";
 import { tr } from "../../i18n/tr";
 
 export function AskUserCard() {
-  const pendingAsk = useChatStore((s) => s.pendingAsk);
+  const pendingAsks = useChatStore((s) => s.pendingAsks);
   const currentChatId = useChatStore((s) => s.currentChatId);
-  const background = useChatStore((s) => s.background);
+  const backgrounds = useChatStore((s) => s.backgrounds);
 
-  const visible =
-    pendingAsk !== null &&
-    ((pendingAsk.chatId !== null &&
-      pendingAsk.chatId === currentChatId &&
-      background?.chatId !== pendingAsk.chatId) ||
-      (pendingAsk.chatId === null && background === null));
+  const pendingAsk =
+    Object.values(pendingAsks).find(
+      (ask) =>
+        (ask.chatId !== null &&
+          ask.chatId === currentChatId &&
+          !backgrounds[ask.chatId]) ||
+        (ask.chatId === null && currentChatId === null)
+    ) ?? null;
+
+  const visible = pendingAsk !== null;
 
   const askId = pendingAsk?.id ?? null;
   const count = pendingAsk?.questions.length ?? 0;

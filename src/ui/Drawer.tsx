@@ -44,7 +44,7 @@ export function Drawer({
   onClose: () => void;
 }) {
   const sessionMode = useChatStore((s) => s.sessionMode);
-  const waitingId = useChatStore((s) => s.waitingChatId);
+  const waitingIds = useChatStore((s) => s.waitingChatIds);
   const chats = useChatSummaries(plugin);
   const unread = useUnreadChats(plugin);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -111,7 +111,7 @@ export function Drawer({
             {visibleModules.map((m) => {
               const stats = moduleStats(chats, m.id);
               const alerts = alertCount(chats, m.id, {
-                waitingId,
+                waitingIds,
                 unread,
               });
               return (

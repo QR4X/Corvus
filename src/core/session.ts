@@ -29,6 +29,7 @@ import { makeId, missingCredentialError } from "./helpers";
 import { streamReply, type EngineCtx } from "./chatEngine";
 import { runAgentTurn } from "./agentTurn";
 import { isChatVisible, notifyUser } from "./notifications";
+import { cancelAsksForChat } from "./askBridge";
 import type { NoteAttachment } from "../providers/base";
 import type { Project } from "../projects";
 import { previewFromText } from "./chatPreview";
@@ -62,8 +63,8 @@ export class ChatSession {
   private get t() {
     return EN_US;
   }
-  private readonly abortRef = { current: null as AbortController | null };
-  private readonly approveAllRef = { current: false };
+  private readonly controllers = new Map<string, { current: AbortController | null }>();
+  private readonly approveAllByChat = new Map<string, { current: boolean }>();
 
   private pendingProjectId: string | null = null;
   private saveTimer: number | null = null;
@@ -98,7 +99,7 @@ export class ChatSession {
   }
 
   async flushBackground(): Promise<void> {
-    await this.saveBackgroundRun();
+    await this.saveAllBackgroundRuns();
   }
 
   dispose(): void {
@@ -106,8 +107,12 @@ export class ChatSession {
     this.unsubSettings();
     this.flushSave();
 
-    void this.saveBackgroundRun();
-    this.abortRef.current?.abort();
+    void this.saveAllBackgroundRuns();
+    for (const ref of this.controllers.values()) {
+      ref.current?.abort();
+    }
+    this.controllers.clear();
+    this.approveAllByChat.clear();
     this.listeners.clear();
   }
 
@@ -241,7 +246,7 @@ export class ChatSession {
     const trimmed = text.trim();
     if (!trimmed) return false;
     let st = useChatStore.getState();
-    if (st.isLoading) return false;
+    if (st.currentChatId && st.runningChats[st.currentChatId]) return false;
 
     if (
       !st.currentChatId &&
@@ -269,62 +274,85 @@ export class ChatSession {
       return false;
     }
 
+    let pendingProjectId: string | null = null;
     if (st.messages.length === 0) {
       const id = makeId();
       st.setCurrentChatId(id);
       st.setCurrentChatTitle(generateTitle(trimmed));
       st.lockSession(cfg.provider, cfg.model, cfg.mode);
       if (this.pendingProjectId) {
-        const pid = this.pendingProjectId;
+        pendingProjectId = this.pendingProjectId;
         this.pendingProjectId = null;
+      }
+    }
+
+    const chatId = useChatStore.getState().currentChatId!;
+    const persona = useChatStore.getState().sessionPersona;
+    const instructions = useChatStore.getState().sessionInstructions;
+    const abortRef = { current: null as AbortController | null };
+    let approveAllRef = this.approveAllByChat.get(chatId);
+    if (!approveAllRef) {
+      approveAllRef = { current: false };
+      this.approveAllByChat.set(chatId, approveAllRef);
+    }
+    this.controllers.set(chatId, abortRef);
+    useChatStore.getState().startTurn(chatId);
+
+    let aborted = false;
+    try {
+      if (pendingProjectId) {
+        const pid = pendingProjectId;
         await this.updateProjects((prev) =>
           prev.map((p) =>
-            p.id === pid && !p.chatIds.includes(id)
-              ? { ...p, chatIds: [id, ...p.chatIds] }
+            p.id === pid && !p.chatIds.includes(chatId)
+              ? { ...p, chatIds: [chatId, ...p.chatIds] }
               : p
           )
         );
       }
-    }
 
-    const pendingAttachments = st.attachments;
-    let attachments = pendingAttachments.length > 0 ? [...pendingAttachments] : undefined;
-    if (pendingAttachments.length > 0) st.setAttachments([]);
+      const pendingAttachments = useChatStore.getState().attachments;
+      let attachments = pendingAttachments.length > 0 ? [...pendingAttachments] : undefined;
+      if (pendingAttachments.length > 0) useChatStore.getState().setAttachments([]);
 
-    if (attachments) {
-      attachments = await Promise.all(
-        attachments.map(async (a) =>
-          a.type === "image" ? persistLocalImage(this.plugin.app, a) : a
-        )
+      if (attachments) {
+        attachments = await Promise.all(
+          attachments.map(async (a) =>
+            a.type === "image" ? persistLocalImage(this.plugin.app, a) : a
+          )
+        );
+      }
+
+      useChatStore.getState().addMessage(
+        {
+          type: "user",
+          content: trimmed,
+          ...(attachments ? { attachments } : {}),
+        },
+        chatId
       );
-    }
 
-    st.addMessage({
-      type: "user",
-      content: trimmed,
-      ...(attachments ? { attachments } : {}),
-    });
+      this.emit();
 
-    st.setTurnChatId(useChatStore.getState().currentChatId);
-    this.emit();
+      const ctx: EngineCtx = {
+        plugin: this.plugin,
+        t: this.t,
+        chatId,
+        persona,
+        instructions,
+        abortRef,
+        activeProviderId: cfg.provider,
+        activeProvider: provider,
+        activeModel: cfg.model,
+        apiKeyFor: (p) => this.apiKeyFor(p),
+        effort: this.effort,
+        useVault: cfg.vault,
+        resolveStyleInstruction: () => "",
+      };
 
-    const ctx: EngineCtx = {
-      plugin: this.plugin,
-      t: this.t,
-      abortRef: this.abortRef,
-      activeProviderId: cfg.provider,
-      activeProvider: provider,
-      activeModel: cfg.model,
-      apiKeyFor: (p) => this.apiKeyFor(p),
-      effort: this.effort,
-      useVault: cfg.vault,
-      resolveStyleInstruction: () => "",
-    };
-    let aborted = false;
-    try {
       if (cfg.mode === "agent") {
         await runAgentTurn(
-          { ...ctx, agentApproveAllRef: this.approveAllRef },
+          { ...ctx, agentApproveAllRef: approveAllRef },
           trimmed,
           attachments
         );
@@ -332,40 +360,59 @@ export class ChatSession {
         await streamReply(ctx, trimmed, attachments);
       }
     } finally {
-      aborted = this.abortRef.current?.signal.aborted === true;
-      const hadBg = useChatStore.getState().background !== null;
-      const finishedChatId = useChatStore.getState().turnChatId ?? useChatStore.getState().currentChatId;
-      await this.saveBackgroundRun();
-      if (!hadBg && !aborted && !isChatVisible(this.plugin.app, finishedChatId)) {
-        const msgs = useChatStore.getState().messages;
+      aborted = abortRef.current?.signal.aborted === true;
+      if (this.controllers.get(chatId) === abortRef) {
+        this.controllers.delete(chatId);
+      }
+      useChatStore.getState().endTurn(chatId);
+      const hadBg = Boolean(useChatStore.getState().backgrounds[chatId]);
+      await this.saveBackgroundRun(chatId);
+      if (!hadBg && !aborted && !isChatVisible(this.plugin.app, chatId)) {
+        const msgs = useChatStore.getState().getChatMessages(chatId);
         const lastAi = [...msgs].reverse().find((m) => m.type === "ai-response");
         notifyUser(this.plugin, {
           kind: "finished",
-          chatId: finishedChatId,
+          chatId,
           title: tr("Reply ready"),
           detail: lastAi && "content" in lastAi ? previewFromText(lastAi.content) : undefined,
         });
       }
-      useChatStore.getState().setTurnChatId(null);
       this.emit();
     }
 
-    const queued = useChatStore.getState().queued;
-    if (queued.length > 0) {
-      const [next, ...rest] = queued;
-      useChatStore.getState().setAttachments([]);
-      useChatStore.setState({ queued: rest });
+    if (!aborted && useChatStore.getState().currentChatId === chatId) {
+      const queued = useChatStore.getState().queuedByChat[chatId] ?? [];
+      if (queued.length > 0) {
+        const [next, ...rest] = queued;
+        useChatStore.getState().setAttachments([]);
+        useChatStore.setState((state) => {
+          const queuedByChat = { ...state.queuedByChat };
+          if (rest.length > 0) queuedByChat[chatId] = rest;
+          else delete queuedByChat[chatId];
+          return { queuedByChat };
+        });
 
-      await this.send(next);
+        await this.send(next);
+      }
     }
     return true;
   }
 
+  private cancelPendingSave(): void {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    this.pendingSave = null;
+  }
+
   private detachRunningTurn(): boolean {
     const st = useChatStore.getState();
-    if (!st.isLoading || st.background) return false;
-    const ownerChatId = st.turnChatId ?? st.currentChatId;
-    if (!ownerChatId) return false;
+    const ownerChatId = st.currentChatId;
+    if (!ownerChatId || !st.runningChats[ownerChatId] || st.backgrounds[ownerChatId]) {
+      return false;
+    }
+    this.cancelPendingSave();
     const cfg = this.config;
     this.restoreQueueToDraft(ownerChatId);
     st.detachTurn({
@@ -376,6 +423,10 @@ export class ChatSession {
       provider: cfg.provider,
       model: cfg.model,
       effort: cfg.effort,
+      persona: st.sessionPersona,
+      instructions: st.sessionInstructions,
+      starred: st.currentChatStarred,
+      vault: this.vaultChoice,
       messages: st.messages,
       tokensIn: st.tokensIn,
       tokensOut: st.tokensOut,
@@ -383,11 +434,18 @@ export class ChatSession {
     return true;
   }
 
-  private async saveBackgroundRun(): Promise<void> {
+  private async saveAllBackgroundRuns(): Promise<void> {
+    const ids = Object.keys(useChatStore.getState().backgrounds);
+    for (const id of ids) {
+      await this.saveBackgroundRun(id);
+    }
+  }
+
+  private async saveBackgroundRun(chatId: string): Promise<void> {
     const st = useChatStore.getState();
-    const run = st.background;
+    const run = st.backgrounds[chatId];
     if (!run) return;
-    st.clearBackground();
+    st.dropBackground(chatId);
 
     const kept = run.messages.filter(
       keepConversationMessage
@@ -404,6 +462,10 @@ export class ChatSession {
       effort: run.effort,
       tokensIn: run.tokensIn,
       tokensOut: run.tokensOut,
+      persona: run.persona || undefined,
+      instructions: run.instructions || undefined,
+      starred: run.starred || undefined,
+      vault: run.vault ?? undefined,
       messages: kept.map((m) => ({
         ...(m.type === "ai-response" && traces.get(m.id) ? { trace: traces.get(m.id) } : {}),
         type: m.type as "user" | "ai-response",
@@ -444,7 +506,7 @@ export class ChatSession {
           0
         ),
         filePath: path,
-        starred: false,
+        starred: chat.starred === true,
 
         preview: previewFromText(last?.content ?? ""),
       });
@@ -464,21 +526,25 @@ export class ChatSession {
 
   private restoreQueueToDraft(chatId: string): void {
     const st = useChatStore.getState();
-    if (st.queued.length === 0) return;
-    const text = [st.drafts[chatId] ?? "", ...st.queued].filter((t) => t.trim()).join("\n\n");
+    const queued = st.queuedByChat[chatId] ?? [];
+    if (queued.length === 0) return;
+    const text = [st.drafts[chatId] ?? "", ...queued].filter((t) => t.trim()).join("\n\n");
     st.setDraft(chatId, text);
-    st.clearQueued();
+    st.clearQueued(chatId);
   }
 
-  stop(): void {
-    this.abortRef.current?.abort();
+  stop(chatId?: string): void {
     const st = useChatStore.getState();
-    this.restoreQueueToDraft(st.turnChatId ?? st.currentChatId ?? NEW_CHAT_DRAFT);
+    const targetId = chatId ?? st.currentChatId;
+    if (targetId) {
+      this.controllers.get(targetId)?.current?.abort();
+    }
+    this.restoreQueueToDraft(targetId ?? NEW_CHAT_DRAFT);
   }
 
-  private reattachRunningTurn(): void {
+  private reattachRunningTurn(chatId: string): void {
     const st = useChatStore.getState();
-    const run = st.attachTurn();
+    const run = st.attachTurn(chatId);
     if (!run) return;
     this.skipNextSave = true;
     st.setAttachments([]);
@@ -488,7 +554,11 @@ export class ChatSession {
     st.lockSession(run.provider, run.model, run.mode);
     st.resetUsage();
     st.addUsage(run.tokensIn, run.tokensOut);
+    st.setSessionPersona(run.persona ?? "");
+    st.setSessionInstructions(run.instructions ?? "");
+    st.setCurrentChatStarred(run.starred === true);
     if (run.effort) this.effort = run.effort;
+    this.vaultChoice = run.vault ?? null;
 
     st.setResume({ scroll: run.scrollTop });
     this.emit();
@@ -496,7 +566,7 @@ export class ChatSession {
 
   newChat(mode?: ChatMode): void {
 
-    if (!this.detachRunningTurn()) this.abortRef.current?.abort();
+    this.detachRunningTurn();
     this.flushSave();
     this.pendingProjectId = null;
 
@@ -541,15 +611,17 @@ export class ChatSession {
     const store = useChatStore.getState();
     if (store.currentChatId === ref.id) return;
 
-    if (store.background?.chatId === ref.id) {
-      this.reattachRunningTurn();
+    if (store.backgrounds[ref.id]) {
+      this.detachRunningTurn();
+      this.flushSave();
+      this.reattachRunningTurn(ref.id);
       this.plugin.chats.clearUnread(ref.id);
       return;
     }
 
     const wasUnread = this.plugin.chats.unread().has(ref.id);
 
-    if (!this.detachRunningTurn()) this.abortRef.current?.abort();
+    this.detachRunningTurn();
     this.flushSave();
     store.setLoadingChat(true);
     try {
@@ -619,6 +691,18 @@ export class ChatSession {
   }
 
   async delete(ref: ChatRef): Promise<void> {
+    const st = useChatStore.getState();
+    const wasCurrent = st.currentChatId === ref.id;
+    if (wasCurrent) this.cancelPendingSave();
+    this.controllers.get(ref.id)?.current?.abort();
+    this.controllers.delete(ref.id);
+    this.approveAllByChat.delete(ref.id);
+    cancelAsksForChat(ref.id, "closed");
+    st.dropBackground(ref.id);
+    st.endTurn(ref.id);
+    st.clearQueued(ref.id);
+    if (wasCurrent) this.newChat();
+
     try {
       await deleteChat(
         this.plugin.app,
@@ -635,7 +719,6 @@ export class ChatSession {
             : p
         )
       );
-      if (useChatStore.getState().currentChatId === ref.id) this.newChat();
       new Notice(this.t.chat.deletedToTrash);
     } catch (err) {
       console.error("[corvus] deleteChat failed:", err);

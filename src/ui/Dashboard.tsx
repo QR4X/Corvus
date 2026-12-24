@@ -56,7 +56,7 @@ export function Dashboard({
 
   const chats = useChatSummaries(plugin);
   const unread = useUnreadChats(plugin);
-  const waitingId = useChatStore((s) => s.waitingChatId);
+  const waitingIds = useChatStore((s) => s.waitingChatIds);
 
   const activeMode: ChatMode = isChatMode(tab)
     ? tab
@@ -157,7 +157,7 @@ export function Dashboard({
               {CHAT_MODES.map((m) => {
                 const active = activeMode === m;
                 const hasAlert =
-                  alertCount(chats, m, { waitingId, unread }) > 0;
+                  alertCount(chats, m, { waitingIds, unread }) > 0;
                 return (
                   <button
                     key={m}

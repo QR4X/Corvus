@@ -21,7 +21,7 @@ import {
 import { decideToolGate } from "../agent/permissions";
 import { snapshotBefore, deleteGoesToTrash, buildUndo, registerUndo } from "../agent/undo";
 import { ConfirmationModal } from "../agent/ConfirmationModal";
-import { TOOL_REGISTRY, isTransientError } from "../agent/tools";
+import { TOOL_REGISTRY, isTransientError, lockPathsForArgs, withPathLock } from "../agent/tools";
 import { getConfigDir } from "../agent/configAccess";
 import {
   TOOL_DEFINITIONS,
@@ -50,6 +50,9 @@ interface AbortRef {
 export interface EngineCtx {
   plugin: CorvusPlugin;
   t: Translations;
+  chatId: string;
+  persona: string;
+  instructions: string;
   abortRef: AbortRef;
   activeProviderId: string;
   activeProvider: ReturnType<typeof getProvider>;
@@ -63,15 +66,18 @@ export interface EngineCtx {
 }
 
 export function reportMissingCredential(ctx: EngineCtx): boolean {
-  const { t, activeProviderId, activeProvider, apiKeyFor } = ctx;
+  const { t, chatId, activeProviderId, activeProvider, apiKeyFor } = ctx;
   const missing = missingCredentialError(activeProviderId, apiKeyFor(activeProviderId), t, activeProvider.name);
   if (!missing) return false;
-  useChatStore.getState().addMessage({
-    type: "ai-response",
-    content: `${t.ai.errorPrefix} ${missing}`,
-    isError: true,
-    errorCode: "no-key",
-  });
+  useChatStore.getState().addMessage(
+    {
+      type: "ai-response",
+      content: `${t.ai.errorPrefix} ${missing}`,
+      isError: true,
+      errorCode: "no-key",
+    },
+    chatId
+  );
   return true;
 }
 
@@ -81,6 +87,16 @@ export interface AgentCtx extends EngineCtx {
 }
 
 const UNAVAILABLE_TOOLS = new Set(["generate_image"]);
+let confirmChain: Promise<void> = Promise.resolve();
+
+function serializeConfirmation<T>(fn: () => Promise<T>): Promise<T> {
+  const run = confirmChain.then(fn, fn);
+  confirmChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
 
 export async function runAgentTurn(
   ctx: AgentCtx,
@@ -91,6 +107,9 @@ export async function runAgentTurn(
   const {
     plugin,
     t,
+    chatId,
+    persona,
+    instructions,
     abortRef,
     agentApproveAllRef,
     activeProviderId,
@@ -100,18 +119,26 @@ export async function runAgentTurn(
     effort,
     useVault,
   } = ctx;
-  const {
-    addMessage,
-    appendToMessage,
-    updateActivity,
-    setLoading,
-    setStreamingMessageId,
-    setAgentSteps,
-    addUsage,
-    startStreamTimer,
-    tickStreamTokens,
-    endStreamTimer,
-  } = useChatStore.getState();
+  const addMessage = (
+    msg: Parameters<ReturnType<typeof useChatStore.getState>["addMessage"]>[0]
+  ) => useChatStore.getState().addMessage(msg, chatId);
+  const appendToMessage = (id: string, text: string) =>
+    useChatStore.getState().appendToMessage(id, text, chatId);
+  const updateActivity = (
+    id: string,
+    patch: Parameters<ReturnType<typeof useChatStore.getState>["updateActivity"]>[1],
+    contentPatch?: string
+  ) => useChatStore.getState().updateActivity(id, patch, contentPatch, chatId);
+  const setStreamingMessageId = (id: string | null) =>
+    useChatStore.getState().setStreamingMessageId(id, chatId);
+  const setAgentSteps = (id: string, steps: AIToolStep[]) =>
+    useChatStore.getState().setAgentSteps(id, steps, chatId);
+  const addUsage = (input: number, output: number) =>
+    useChatStore.getState().addUsage(input, output, chatId);
+  const startStreamTimer = () => useChatStore.getState().startStreamTimer(chatId);
+  const tickStreamTokens = (chunk: string) =>
+    useChatStore.getState().tickStreamTokens(chunk, chatId);
+  const endStreamTimer = () => useChatStore.getState().endStreamTimer(chatId);
 
   if (reportMissingCredential(ctx)) return;
 
@@ -125,7 +152,7 @@ export async function runAgentTurn(
 
   const chatOnly = options?.chatOnly === true || options?.webOnly === true;
   const thinkingText = chatOnly ? t.ai.thinking : t.agent.thinking;
-  setLoading(true);
+  useChatStore.getState().startTurn(chatId);
   const commentId = addMessage({
     type: "ai-comment",
     content: "",
@@ -198,12 +225,12 @@ export async function runAgentTurn(
     }
     systemContent =
       buildChatSystemPrompt({
-        persona: useChatStore.getState().sessionPersona,
+        persona,
         base: t.systemPrompt.base,
         vaultSuffix: t.systemPrompt.vaultQaSuffix,
         vaultBlock: vaultContextBlock,
         noteBlock: noteContextBlock,
-        instructions: useChatStore.getState().sessionInstructions,
+        instructions,
         styleInstruction: ctx.resolveStyleInstruction(),
         agentMd: agentMdBlock,
       }) +
@@ -211,13 +238,13 @@ export async function runAgentTurn(
       (hasAskTool ? t.agent.askPrompt : "");
   } else {
     systemContent = buildAgentSystemPrompt(
-      useChatStore.getState().sessionPersona,
+      persona,
       t.agent.systemPrompt +
         (hasWebTools ? t.agent.webPrompt : "") +
         (hasAskTool ? t.agent.askPrompt : "") +
         (obsidianConfigDir ? t.agent.obsidianConfigPrompt(obsidianConfigDir) : ""),
       { suffix: t.systemPrompt.vaultQaSuffix, block: vaultContextBlock },
-      useChatStore.getState().sessionInstructions,
+      instructions,
       agentMdBlock
     );
   }
@@ -229,7 +256,7 @@ export async function runAgentTurn(
     },
 
     ...storeMessagesToProvider(
-      useChatStore.getState().messages,
+      useChatStore.getState().getChatMessages(chatId),
       userAttachments,
       true
     ),
@@ -258,7 +285,7 @@ export async function runAgentTurn(
       }
 
       if (round++ > 0) {
-        const steer = useChatStore.getState().drainQueued();
+        const steer = useChatStore.getState().drainQueued(chatId);
         if (steer.length > 0) {
           const text = steer.join("\n\n");
           history.push({ role: "user", content: text });
@@ -269,7 +296,7 @@ export async function runAgentTurn(
       responseId = null;
       let thoughtId: string | null = null;
       const thoughtBatch = createDeltaBatcher((text) => {
-        if (thoughtId) useChatStore.getState().appendThought(thoughtId, text);
+        if (thoughtId) useChatStore.getState().appendThought(thoughtId, text, chatId);
       });
       const contentBatch = createDeltaBatcher((text) => {
         if (responseId) appendToMessage(responseId, text);
@@ -319,7 +346,7 @@ export async function runAgentTurn(
         controller.signal,
         (delta) => {
           if (responseId !== null) {
-            useChatStore.getState().appendReasoning(responseId, delta);
+            useChatStore.getState().appendReasoning(responseId, delta, chatId);
             return;
           }
           if (thoughtId === null) {
@@ -354,7 +381,7 @@ export async function runAgentTurn(
           isError: true,
         });
         if (response.finishReason === "length" || response.streamCompleted === false) {
-          useChatStore.getState().setTruncated(responseId ?? errorId, true);
+          useChatStore.getState().setTruncated(responseId ?? errorId, true, chatId);
         }
         if (runSteps.length) setAgentSteps(errorId, runSteps);
         return;
@@ -468,30 +495,30 @@ export async function runAgentTurn(
         });
         let approved = gate === "auto";
         if (gate === "confirm") {
-          const modal = new ConfirmationModal(plugin.app, {
-            toolCall: call,
-            definition: def,
-            showDiff: diffApproval,
-            strings: t.agent,
+          const res = await serializeConfirmation(async () => {
+            if (controller.signal.aborted) {
+              return { approved: false, approveAll: false };
+            }
+            const modal = new ConfirmationModal(plugin.app, {
+              toolCall: call,
+              definition: def,
+              showDiff: diffApproval,
+              strings: t.agent,
+            });
+            useChatStore.getState().setWaitingChat(chatId, true);
+            const approvalNotice = notifyUser(plugin, {
+              kind: "approval",
+              chatId,
+              title: tr("Needs approval"),
+              detail: call.name,
+            });
+            try {
+              return await modal.openAndWait();
+            } finally {
+              approvalNotice.dismiss();
+              useChatStore.getState().setWaitingChat(chatId, false);
+            }
           });
-
-          const ownerChatId =
-            useChatStore.getState().background?.chatId ??
-            useChatStore.getState().currentChatId;
-          useChatStore.getState().setWaitingChatId(ownerChatId);
-          const approvalNotice = notifyUser(plugin, {
-            kind: "approval",
-            chatId: ownerChatId,
-            title: tr("Needs approval"),
-            detail: call.name,
-          });
-          let res;
-          try {
-            res = await modal.openAndWait();
-          } finally {
-            approvalNotice.dismiss();
-            useChatStore.getState().setWaitingChatId(null);
-          }
           approved = res.approved;
           if (res.approveAll) {
             if (def.network) webApprovedThisTurn = true;
@@ -559,18 +586,15 @@ export async function runAgentTurn(
         if (call.name === "ask_user") {
           try {
             const questions = parseAskQuestions(call.arguments);
-            const ownerChatId =
-              useChatStore.getState().background?.chatId ??
-              useChatStore.getState().currentChatId;
             const askNotice = notifyUser(plugin, {
               kind: "question",
-              chatId: ownerChatId,
+              chatId,
               title: tr("Needs answer"),
               detail: questions[0]?.question,
             });
             let askRes;
             try {
-              askRes = await requestUserAnswers(ownerChatId, questions, controller.signal);
+              askRes = await requestUserAnswers(chatId, questions, controller.signal);
             } finally {
               askNotice.dismiss();
             }
@@ -613,80 +637,83 @@ export async function runAgentTurn(
           }
         }
         const executor = TOOL_REGISTRY[call.name];
+        const lockPaths = prep.def?.destructive ? lockPathsForArgs(call.arguments) : [];
 
-        let snapshot: Awaited<ReturnType<typeof snapshotBefore>> = null;
-        if (prep.def?.destructive) {
-          try {
-            snapshot = await snapshotBefore(plugin.app, call.name, call.arguments);
-          } catch (err) {
-            console.warn("[corvus] no copy for Undo:", err);
-          }
-        }
-        const maxAttempts = 1 + Math.max(0, effortCfg.toolRetryOnError);
-        let lastErr: unknown = null;
-        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-          try {
-            const result = await executor(
-              {
-                app: plugin.app,
-                vectorIndex: plugin.rag.index,
-                appDataPaths: [plugin.settings.chatsPath, plugin.settings.ragIndexPath],
-                allowObsidianConfig: obsidianConfigEnabled,
-                embed: plugin.settings,
-                web: { tavilyApiKey: tavily },
-              },
-              call.arguments
-            );
-            const meta = summarizeToolResult(call.name, result);
-            const detail =
-              result && result.length > 800
-                ? result.slice(0, 800).trimEnd() + "\n…"
-                : result || undefined;
-            updateActivity(activityId, { phase: "done", detail }, meta);
-            if (snapshot) {
-              try {
-                const undoAction = await buildUndo(plugin.app, snapshot);
-                if (undoAction) {
-                  registerUndo(activityId, undoAction);
-                  updateActivity(activityId, { undoId: activityId });
-                }
-              } catch (err) {
-                console.warn("[corvus] Undo not recorded:", err);
-              }
+        return withPathLock(lockPaths, async () => {
+          let snapshot: Awaited<ReturnType<typeof snapshotBefore>> = null;
+          if (prep.def?.destructive) {
+            try {
+              snapshot = await snapshotBefore(plugin.app, call.name, call.arguments);
+            } catch (err) {
+              console.warn("[corvus] no copy for Undo:", err);
             }
-            return {
-              callId: call.id,
-              content: result,
-              activityId,
-              spec,
-              meta,
-              ok: true,
-            };
-          } catch (err) {
-            lastErr = err;
-            const msg = err instanceof Error ? err.message : "";
-            if (controller.signal.aborted || !isTransientError(msg) || attempt === maxAttempts) break;
           }
-        }
-        const msg =
-          lastErr instanceof Error ? lastErr.message : t.ai.unknownError;
-        updateActivity(
-          activityId,
-          {
-            phase: "failed",
-            iconFailed: "x-circle",
-            failedText: spec.failedText,
-          },
-          msg
-        );
-        return {
-          callId: call.id,
-          content: `ERROR: ${msg}. Do NOT repeat this same call — fix path/args or try another approach.`,
-          activityId,
-          spec,
-          meta: "",
-          ok: false,
-        };
+          const maxAttempts = 1 + Math.max(0, effortCfg.toolRetryOnError);
+          let lastErr: unknown = null;
+          for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+              const result = await executor(
+                {
+                  app: plugin.app,
+                  vectorIndex: plugin.rag.index,
+                  appDataPaths: [plugin.settings.chatsPath, plugin.settings.ragIndexPath],
+                  allowObsidianConfig: obsidianConfigEnabled,
+                  embed: plugin.settings,
+                  web: { tavilyApiKey: tavily },
+                },
+                call.arguments
+              );
+              const meta = summarizeToolResult(call.name, result);
+              const detail =
+                result && result.length > 800
+                  ? result.slice(0, 800).trimEnd() + "\n…"
+                  : result || undefined;
+              updateActivity(activityId, { phase: "done", detail }, meta);
+              if (snapshot) {
+                try {
+                  const undoAction = await buildUndo(plugin.app, snapshot);
+                  if (undoAction) {
+                    registerUndo(activityId, undoAction);
+                    updateActivity(activityId, { undoId: activityId });
+                  }
+                } catch (err) {
+                  console.warn("[corvus] Undo not recorded:", err);
+                }
+              }
+              return {
+                callId: call.id,
+                content: result,
+                activityId,
+                spec,
+                meta,
+                ok: true,
+              };
+            } catch (err) {
+              lastErr = err;
+              const msg = err instanceof Error ? err.message : "";
+              if (controller.signal.aborted || !isTransientError(msg) || attempt === maxAttempts) break;
+            }
+          }
+          const msg =
+            lastErr instanceof Error ? lastErr.message : t.ai.unknownError;
+          updateActivity(
+            activityId,
+            {
+              phase: "failed",
+              iconFailed: "x-circle",
+              failedText: spec.failedText,
+            },
+            msg
+          );
+          return {
+            callId: call.id,
+            content: `ERROR: ${msg}. Do NOT repeat this same call — fix path/args or try another approach.`,
+            activityId,
+            spec,
+            meta: "",
+            ok: false,
+          };
+        });
       };
 
       const indexed = preparedCalls.map((prep, idx) => ({ prep, idx }));
@@ -818,9 +845,9 @@ export async function runAgentTurn(
       if (runSteps.length > 0) setAgentSteps(errId, runSteps);
     }
   } finally {
-    setLoading(false);
     setStreamingMessageId(null);
     endStreamTimer();
+    useChatStore.getState().endTurn(chatId);
     abortRef.current = null;
   }
 }

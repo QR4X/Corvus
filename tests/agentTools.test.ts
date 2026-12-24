@@ -400,26 +400,95 @@ describe("ask_user schema and askBridge", () => {
   it("resolves on submit, cancel, and abort while clearing store state", async () => {
     clearPendingAsk();
     const p1 = requestUserAnswers("chat-1", [{ question: "Pick one?", options: ["X", "Y"] }]);
-    const ask1 = useChatStore.getState().pendingAsk;
+    const ask1 = Object.values(useChatStore.getState().pendingAsks).find((a) => a.chatId === "chat-1");
     expect(ask1?.chatId).toBe("chat-1");
-    expect(useChatStore.getState().waitingChatId).toBe("chat-1");
+    expect(useChatStore.getState().waitingChatIds["chat-1"]).toBe(true);
     submitAskAnswers(ask1!.id, [{ question: "Pick one?", selected: ["X"], customText: "" }]);
     expect(await p1).toEqual({
       status: "answered",
       answers: [{ question: "Pick one?", selected: ["X"], customText: "" }],
     });
-    expect(useChatStore.getState().pendingAsk).toBeNull();
-    expect(useChatStore.getState().waitingChatId).toBeNull();
+    expect(Object.keys(useChatStore.getState().pendingAsks)).toHaveLength(0);
+    expect(useChatStore.getState().waitingChatIds["chat-1"]).toBeUndefined();
 
     const p2 = requestUserAnswers("chat-2", [{ question: "Skip?" }]);
-    cancelAsk(useChatStore.getState().pendingAsk!.id, "user");
+    const ask2 = Object.values(useChatStore.getState().pendingAsks).find((a) => a.chatId === "chat-2");
+    cancelAsk(ask2!.id, "user");
     expect(await p2).toEqual({ status: "cancelled", reason: "user" });
 
     const ac = new AbortController();
     const p3 = requestUserAnswers("chat-3", [{ question: "Abort?" }], ac.signal);
     ac.abort();
     expect(await p3).toEqual({ status: "cancelled", reason: "aborted" });
-    expect(useChatStore.getState().pendingAsk).toBeNull();
+    expect(Object.keys(useChatStore.getState().pendingAsks)).toHaveLength(0);
+  });
+
+  it("keeps concurrent ask_user prompts isolated per chat", async () => {
+    clearPendingAsk();
+    const p1 = requestUserAnswers("chat-1", [{ question: "Q1?" }]);
+    const p2 = requestUserAnswers("chat-2", [{ question: "Q2?" }]);
+    const asks = Object.values(useChatStore.getState().pendingAsks);
+    expect(asks).toHaveLength(2);
+    expect(useChatStore.getState().waitingChatIds).toEqual({ "chat-1": true, "chat-2": true });
+
+    const a2 = asks.find((a) => a.chatId === "chat-2")!;
+    const a1 = asks.find((a) => a.chatId === "chat-1")!;
+    submitAskAnswers(a2.id, [{ question: "Q2?", selected: ["B"], customText: "" }]);
+    expect(await p2).toEqual({
+      status: "answered",
+      answers: [{ question: "Q2?", selected: ["B"], customText: "" }],
+    });
+    expect(useChatStore.getState().waitingChatIds).toEqual({ "chat-1": true });
+
+    submitAskAnswers(a1.id, [{ question: "Q1?", selected: ["A"], customText: "" }]);
+    expect(await p1).toEqual({
+      status: "answered",
+      answers: [{ question: "Q1?", selected: ["A"], customText: "" }],
+    });
+    expect(useChatStore.getState().waitingChatIds).toEqual({});
+  });
+});
+
+describe("withPathLock", () => {
+  it("serializes writes to the same path while allowing different paths in parallel", async () => {
+    const { withPathLock } = await import("../src/agent/tools");
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+
+    const first = withPathLock(["notes/a.md"], async () => {
+      order.push("a1-start");
+      await gate;
+      order.push("a1-end");
+    });
+    const secondSame = withPathLock(["/notes//a.md"], async () => {
+      order.push("a2-start");
+    });
+    const parallelOther = withPathLock(["notes/b.md"], async () => {
+      order.push("b-run");
+    });
+
+    await parallelOther;
+    expect(order).toEqual(["a1-start", "b-run"]);
+    releaseFirst();
+    await Promise.all([first, secondSame]);
+    expect(order).toEqual(["a1-start", "b-run", "a1-end", "a2-start"]);
+  });
+
+  it("canonicalizes multi-path locks in sorted order without deadlocking", async () => {
+    const { withPathLock } = await import("../src/agent/tools");
+    const done: string[] = [];
+    await Promise.all([
+      withPathLock(["notes/b.md", "notes/a.md"], async () => {
+        done.push("first");
+      }),
+      withPathLock(["notes/a.md", "notes/b.md"], async () => {
+        done.push("second");
+      }),
+    ]);
+    expect(done).toHaveLength(2);
   });
 });
 

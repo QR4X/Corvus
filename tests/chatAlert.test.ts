@@ -40,36 +40,36 @@ describe("alertCount", () => {
 
   it("counts unread chats of that mode only", () => {
     const n = alertCount(chats, "agent", {
-      waitingId: null,
+      waitingIds: {},
       unread: new Set(["a", "d", "c"]),
     });
     expect(n).toBe(2);
     expect(
-      alertCount(chats, "chat", { waitingId: null, unread: new Set(["c"]) })
+      alertCount(chats, "chat", { waitingIds: {}, unread: new Set(["c"]) })
     ).toBe(1);
   });
 
-  it("counts the chat waiting for approval", () => {
+  it("counts chats waiting for approval", () => {
     expect(
-      alertCount(chats, "agent", { waitingId: "b", unread: new Set() })
-    ).toBe(1);
+      alertCount(chats, "agent", { waitingIds: { b: true, d: true }, unread: new Set() })
+    ).toBe(2);
   });
 
   it("does not count the same chat twice", () => {
     expect(
-      alertCount(chats, "agent", { waitingId: "a", unread: new Set(["a"]) })
+      alertCount(chats, "agent", { waitingIds: { a: true }, unread: new Set(["a"]) })
     ).toBe(1);
   });
 
   it("does not count chats that are only responding", () => {
     expect(
-      alertCount(chats, "agent", { waitingId: null, unread: new Set() })
+      alertCount(chats, "agent", { waitingIds: {}, unread: new Set() })
     ).toBe(0);
   });
 
   it("returns zero, not undefined, for a mode with no chats", () => {
     expect(
-      alertCount([], "agent", { waitingId: null, unread: new Set(["a"]) })
+      alertCount([], "agent", { waitingIds: {}, unread: new Set(["a"]) })
     ).toBe(0);
   });
 });
